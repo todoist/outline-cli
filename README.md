@@ -146,6 +146,13 @@ ol collection get <id>
 ol collection create --name "Engineering" --color "#4CAF50"
 ol collection update <id> --name "New Name"
 ol collection delete <id> --confirm
+
+# Any other Outline API method (prints the response data as JSON)
+ol api users.list --data '{"limit": 10}'
+ol api shares.create --file share.json          # or --stdin
+ol api documents.export --data '{"id": "<id>"}' --raw  # a text result as plain text
+ol api shares.revoke --data '{"id": "<id>"}' --confirm # methods that delete or revoke need --confirm
+ol api documents.empty_trash --confirm                 # so does emptying the trash
 ```
 
 ## Output modes

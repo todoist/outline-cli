@@ -5,6 +5,7 @@ export type { ErrorType } from '@todoist/cli-core'
 
 export type ErrorCode =
     | 'ACCOUNT_NOT_FOUND'
+    | 'API_REQUEST_FAILED'
     | 'AUTH_VERIFICATION_FAILED'
     | 'CONFIRMATION_REQUIRED'
     | 'CONFLICTING_OPTIONS'
@@ -12,7 +13,10 @@ export type ErrorCode =
     | 'DOWNLOAD_FAILED'
     | 'FILE_EXISTS'
     | 'FILE_NOT_FOUND'
+    | 'FILE_READ_FAILED'
+    | 'INVALID_API_METHOD'
     | 'INVALID_ATTACHMENT'
+    | 'INVALID_JSON'
     | 'INVALID_PARENT'
     | 'INVALID_TIMESTAMP'
     | 'INVALID_USER_FLAG'

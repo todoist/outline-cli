@@ -32,7 +32,10 @@ const API_SPINNER_CONFIG: Record<string, SpinnerOptions> = {
 export interface Pagination {
     offset: number
     limit: number
+    /** Outline sends `nextPath` on every page, the last one included. */
     nextPath?: string
+    /** The number of results across all pages, on endpoints that count them. */
+    total?: number
 }
 
 interface ApiResponse<T> {
@@ -166,6 +169,10 @@ async function rawApiRequest<T>(
     )
 
     if (!res.ok) throw await toApiError(res)
+
+    // A success with no body (e.g. `shares.info` for a document without a
+    // share answers 204): there is no data, and nothing to parse.
+    if (res.status === 204) return { data: undefined as T }
 
     const json = (await res.json()) as ApiResponse<T>
     return { data: json.data, pagination: json.pagination }

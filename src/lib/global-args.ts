@@ -7,7 +7,42 @@ import {
 } from '@todoist/cli-core'
 import { CliError } from './errors.js'
 
-const store = createGlobalArgsStore()
+type RootUserFlag = { present: boolean; value?: string }
+
+/**
+ * The root `--user` selector, read only from the tokens before the subcommand:
+ * the scan stops at the first non-flag token or `--`, the same boundary
+ * `stripUserFlag` uses. A later token that looks like the flag (a `--file`
+ * value of `--user=bob`, a subcommand argument) is never the account selector,
+ * so it can't send the request to another account. The last root `--user`
+ * wins; `value` is `undefined` for a value-less flag.
+ */
+function readRootUserFlag(argv: string[]): RootUserFlag {
+    const flag: RootUserFlag = { present: false }
+    for (let i = 0; i < argv.length; i++) {
+        const arg = argv[i]
+        if (arg === '--' || !arg.startsWith('-')) break
+        if (arg === '--user') {
+            const next = argv[i + 1]
+            const hasValue = next !== undefined && next !== '--' && !next.startsWith('-')
+            flag.present = true
+            flag.value = hasValue ? next : undefined
+            if (hasValue) i++
+        } else if (arg.startsWith('--user=')) {
+            flag.present = true
+            flag.value = arg.slice('--user='.length) || undefined
+        }
+    }
+    return flag
+}
+
+// cli-core's `parseGlobalArgs` reads `--user` from anywhere in argv, so the
+// account selector comes from the root tokens instead. The output flags
+// (`--json`, `--ndjson`, `--no-spinner`, `--accessible`) still count anywhere.
+const store = createGlobalArgsStore(() => {
+    const argv = process.argv.slice(2)
+    return { ...parseGlobalArgs(argv), user: readRootUserFlag(argv).value }
+})
 
 export const getGlobalArgs = store.get
 export const resetGlobalArgs = store.reset
@@ -28,8 +63,8 @@ export function isJsonMode(): boolean {
 }
 
 /**
- * Pre-subcommand `ol --user <ref>` selector. cli-core's `parseGlobalArgs`
- * already extracts it from argv; `applyUserSelector` strips the flag before
+ * Pre-subcommand `ol --user <ref>` selector, read from the root tokens only
+ * (see `readRootUserFlag`). `applyUserSelector` strips the flag before
  * Commander parses, so this reads the value off the warmed cache.
  */
 export function getRequestedUserRef(): string | undefined {
@@ -40,18 +75,14 @@ export function getRequestedUserRef(): string | undefined {
  * Guard a root `--user` against the two common footguns before it's stripped:
  * a value-less flag (`--user`, `--user=`) and a forgotten value where the next
  * token is actually a command (`ol --user document list`). Pure — pass the
- * pre-strip argv and the set of registered command names. Silent when `--user`
- * is absent, or when it appears *after* a command (a late flag is left for
- * Commander to reject as an unknown option, matching what `stripUserFlag`
- * leaves in argv).
+ * pre-strip argv and the set of registered command names. Reads the flag the
+ * same way as `getRequestedUserRef`, so it is silent when `--user` is absent
+ * or appears only *after* the subcommand (a late flag is left for Commander to
+ * reject as an unknown option, matching what `stripUserFlag` leaves in argv).
  */
 export function validateRootUserFlag(argv: string[], knownCommands: ReadonlySet<string>): void {
-    const userIdx = argv.findIndex((a) => a === '--user' || a.startsWith('--user='))
-    if (userIdx === -1) return
-    const firstCmdIdx = argv.findIndex((a) => knownCommands.has(a))
-    if (firstCmdIdx !== -1 && userIdx > firstCmdIdx) return
-
-    const ref = parseGlobalArgs(argv).user
+    const { present, value: ref } = readRootUserFlag(argv)
+    if (!present) return
     if (!ref) {
         throw new CliError('INVALID_USER_FLAG', '--user requires a value: <id|name>.', [
             'Example: ol --user scott@example.com document list',
