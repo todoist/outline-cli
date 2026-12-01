@@ -131,12 +131,9 @@ jobs:
 
             - name: Announce release in Comms
               if: github.ref_name == 'main' && steps.announcement.outputs.should_announce == 'true'
-              uses: todoist/comms-actions/post-comment-action@aeeefe3270ad30d0c4cdd7dbf94b2fac1dcb8ceb
+              uses: todoist/comms-actions/post-comment-action@371319862e2e4d637093d8aa9f2f88388d32802f
               with:
-                  comms-client-id: ${{ secrets.COMMS_DOISTBOT_CLIENT_ID }}
-                  comms-client-secret: ${{ secrets.COMMS_DOISTBOT_CLIENT_SECRET }}
-                  comms-username: ${{ secrets.COMMS_DOISTBOT_USER }}
-                  comms-password: ${{ secrets.COMMS_DOISTBOT_PASSWORD }}
+                  comms-token: ${{ secrets.DOISTBOT_COMMS_TOKEN }}
                   workspace-id: 69
                   thread-id: CZECS4Yebwx7c1c8hDRmB
                   content: ${{ steps.announcement.outputs.message }}
