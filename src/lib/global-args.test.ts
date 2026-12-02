@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BaseCliError } from './errors.js'
 import {
     applyUserSelector,
+    getGlobalArgs,
     getRequestedUserRef,
     resetGlobalArgs,
     validateRootUserFlag,
 } from './global-args.js'
 
 const COMMANDS = new Set([
+    'api',
     'auth',
     'search',
     'document',
@@ -33,6 +35,33 @@ describe('getRequestedUserRef', () => {
     it('resolves the ref off argv', () => {
         setArgv('--user', 'scott', 'document', 'list')
         expect(getRequestedUserRef()).toBe('scott')
+    })
+
+    it('keeps the root ref when a later token looks like --user', () => {
+        setArgv('--user', 'bob', 'api', 'users.list', '--file', '--user=ada')
+        expect(getRequestedUserRef()).toBe('bob')
+
+        setArgv('--user=bob', 'document', 'list', '--user', 'ada')
+        expect(getRequestedUserRef()).toBe('bob')
+    })
+
+    it('ignores a --user that only appears after the command', () => {
+        setArgv('api', 'users.list', '--file', '--user=ada')
+        expect(getRequestedUserRef()).toBeUndefined()
+    })
+
+    it('still reads the output flags from anywhere in argv', () => {
+        setArgv('--no-spinner', '--user', 'bob', 'api', 'users.list', '--json', '--accessible')
+        expect(getGlobalArgs()).toMatchObject({
+            user: 'bob',
+            json: true,
+            ndjson: false,
+            noSpinner: true,
+            accessible: true,
+        })
+
+        setArgv('api', 'users.list', '--ndjson')
+        expect(getGlobalArgs()).toMatchObject({ json: false, ndjson: true })
     })
     // Absent-flag case is covered by the applyUserSelector no-op test below;
     // flag-form parsing (`--user=`) belongs to cli-core's parseGlobalArgs.
@@ -66,6 +95,15 @@ describe('validateRootUserFlag', () => {
         expect(() => validateRootUserFlag(['--user=', 'document'], COMMANDS)).toThrow(BaseCliError)
     })
 
+    it('errors on an empty root --user even when a later token supplies one', () => {
+        expect(() =>
+            validateRootUserFlag(
+                ['--user=', 'api', 'users.list', '--file', '--user=ada'],
+                COMMANDS,
+            ),
+        ).toThrow(expect.objectContaining({ code: 'INVALID_USER_FLAG' }))
+    })
+
     it('errors when the value is a command name (forgotten value)', () => {
         expect(() => validateRootUserFlag(['--user', 'document', 'list'], COMMANDS)).toThrow(
             expect.objectContaining({ code: 'INVALID_USER_FLAG' }),
@@ -81,6 +119,13 @@ describe('applyUserSelector (entrypoint flow)', () => {
         expect(getRequestedUserRef()).toBe('scott')
         // ...and Commander sees argv without the root --user.
         expect(process.argv.slice(2)).toEqual(['document', 'list'])
+    })
+
+    it('keeps the root ref and leaves a later --user-like token for the command', () => {
+        setArgv('--user', 'bob', 'api', 'users.list', '--file', '--user=ada')
+        applyUserSelector(COMMANDS)
+        expect(getRequestedUserRef()).toBe('bob')
+        expect(process.argv.slice(2)).toEqual(['api', 'users.list', '--file', '--user=ada'])
     })
 
     it('throws before stripping when the root flag is malformed', () => {

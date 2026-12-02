@@ -65,6 +65,18 @@ describe('apiRequest', () => {
         expect(result.pagination).toEqual({ offset: 0, limit: 25 })
     })
 
+    it('returns no data for a 204 No Content success', async () => {
+        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
+        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+            new Response(null, { status: 204 }),
+        )
+
+        const { apiRequest } = await import('./api.js')
+        const result = await apiRequest('shares.info', { documentId: 'abc' })
+
+        expect(result).toEqual({ data: undefined })
+    })
+
     it('throws on non-ok response with API message', async () => {
         const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
         ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(

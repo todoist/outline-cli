@@ -2,6 +2,7 @@
 import { Command } from 'commander'
 import packageJson from '../package.json' with { type: 'json' }
 import { registerAccountCommand } from './commands/account.js'
+import { registerApiCommand } from './commands/api.js'
 import { registerAttachmentCommand } from './commands/attachment.js'
 import { registerAuthCommand } from './commands/auth.js'
 import { registerChangelogCommand } from './commands/changelog.js'
@@ -40,6 +41,7 @@ registerSearchCommand(program)
 registerDocumentCommand(program)
 registerCollectionCommand(program)
 registerAttachmentCommand(program)
+registerApiCommand(program)
 registerSkillCommand(program)
 registerChangelogCommand(program)
 registerUpdateCommand(program)
