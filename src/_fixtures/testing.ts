@@ -33,6 +33,7 @@ export function mockOutlineAuthModule(overrides: Record<string, unknown> = {}) {
     return {
         getApiToken: async () => 'test-token',
         getBaseUrl: async () => 'https://test.outline.com',
+        getRequestContext: async () => ({ baseUrl: 'https://test.outline.com' }),
         getOAuthClientId: async () => undefined,
         getActiveTokenSource: async () => 'config-file' as const,
         // No refresh path by default so the attachers read the stored token

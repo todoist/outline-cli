@@ -124,6 +124,9 @@ ol document open <urlId>             # opens in browser
 ol document create --title "Title" --collection <id> --file doc.md --publish
 ol document update <urlId> --file updated.md
 cat notes.md | ol document update <urlId> --stdin # reads markdown from stdin
+ol document update <urlId> --text "- Entry" --prepend # inserts at the top, keeping the body (Outline 1.4.0+)
+ol document update <urlId> --text $'\n- Entry' --append # adds right after the last character: lead with \n (list item) or \n\n (paragraph)
+ol document update <urlId> --edit-mode patch --find-text "old" --text "new" # replaces the one match in the text field of doc get --json --full (Outline 1.7.0+)
 ol document update <urlId> --publish # publishes a draft
 ol document update <urlId> --publish --collection <id> # publishes a draft that has no collection
 ol document update <urlId> --file updated.md --if-updated-at <updatedAt> # fails if saved since then

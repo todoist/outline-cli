@@ -70,8 +70,9 @@ Each file in `src/commands/` exports a `registerXxxCommand(program)` that builds
 - **api.ts:** `apiRequest<T>(path, body)`. Every Outline API call is a POST with Bearer auth; it refreshes OAuth tokens before and after a request when needed, and shows a spinner from `API_SPINNER_CONFIG` (blue reads, green creates, yellow updates and deletes).
 - **auth.ts:** token, base URL and OAuth client ID resolution: `OUTLINE_API_TOKEN` and `OUTLINE_URL`, else the stored account. **auth-provider.ts** holds the OAuth login flow and the keyring-backed token store; **config.ts** reads and writes `~/.config/outline-cli/config.json`; **user-records.ts**, **user-ref-store.ts** and **outline-account.ts** map stored accounts for the `--user` selector; **migrate-auth.ts** moves the old single-token config into the account list.
 - **output.ts:** `outputItem()` and `outputList()` for human, `--json` (essential keys, or all with `--full`) and `--ndjson` output; `formatError()` / `formatErrorJson()`.
-- **errors.ts:** `CliError` and the `ErrorCode` type, over cli-core's error class (`BaseCliError`).
+- **errors.ts:** `CliError` and the `ErrorCode` type, over cli-core's error class (`BaseCliError`). A failed Outline response is thrown by `api.ts` as `ApiRequestError`, which carries the HTTP `status`.
 - **refs.ts:** resolves documents and collections from an ID, URL, slug or name.
+- **edit-modes.ts:** `supportsEditMode()` asks the instance, once per process, whether it applies `documents.update`'s `prepend` or `patch` itself (Outline reports no version), with an update that names no document.
 - **attachments.ts:** upload, download and the parsing of attachment links in document text.
 - **global-args.ts:** `--json`, `--ndjson`, `--accessible` (`OL_ACCESSIBLE`), `--no-spinner` (`OL_SPINNER`) and the root `--user` flag, read before Commander parses.
 - **spinner.ts:** `withSpinner()` from cli-core; off when not a TTY, in JSON output, in CI and with `--no-spinner`.
@@ -80,7 +81,7 @@ Each file in `src/commands/` exports a `registerXxxCommand(program)` that builds
 ## Testing
 
 - **Runner:** vitest. `npm test` (one-shot), `npm run test:watch`. It also runs the agent tooling's tests in `.agents/scripts/`.
-- **Location:** colocated `*.test.ts` next to the module under test; shared fixtures in `src/_fixtures/auth.ts`, `src/_fixtures/testing.ts` and `src/_fixtures/proxy-env.ts`.
+- **Location:** colocated `*.test.ts` next to the module under test; shared fixtures in `src/_fixtures/auth.ts`, `src/_fixtures/testing.ts`, `src/_fixtures/proxy-env.ts` and `src/_fixtures/outline-server.ts` (an in-memory Outline document API per release range, served through the `apiRequest` mock or a local HTTP server).
 - **Mocks:** `vi.mock` of `src/lib/api.ts` (`apiRequest`) and `src/lib/auth.ts` (`mockOutlineAuthModule()`), and a stubbed global `fetch` for the API and transport layers. `@todoist/cli-core/testing` provides `createTestProgram`, `captureConsole`, `captureStream` and `mockStdin`.
 - **Config:** `vitest.config.ts` inlines `@todoist/cli-core` so module mocks reach its imports.
 

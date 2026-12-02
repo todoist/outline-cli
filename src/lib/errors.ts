@@ -13,6 +13,7 @@ export type ErrorCode =
     | 'FILE_EXISTS'
     | 'FILE_NOT_FOUND'
     | 'INVALID_ATTACHMENT'
+    | 'INVALID_EDIT_MODE'
     | 'INVALID_PARENT'
     | 'INVALID_TIMESTAMP'
     | 'INVALID_USER_FLAG'
@@ -22,7 +23,10 @@ export type ErrorCode =
     | 'OAUTH_CALLBACK_SERVER_FAILED'
     | 'OAUTH_CLIENT_ID_REQUIRED'
     | 'OAUTH_LOGIN_FAILED'
+    | 'TEXT_NOT_FOUND'
+    | 'TEXT_NOT_UNIQUE'
     | 'UNKNOWN_AGENT'
+    | 'UNSUPPORTED_EDIT_MODE'
     | 'UPLOAD_FAILED'
 
 export class CliError extends CoreCliError<ErrorCode> {

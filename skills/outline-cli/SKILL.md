@@ -63,6 +63,10 @@ ol doc create --title "Title" --collection <id> --file ./doc.md
 ol doc update <id> --title "New Title"
 ol doc update <id> --file ./updated.md
 generate-notes | ol doc update <id> --stdin    # Read markdown from stdin (create and update)
+ol doc update <id> --text "- Entry" --prepend   # Insert at the top, keeping the rest of the body (Outline 1.4.0+)
+ol doc update <id> --text $'\n- Entry' --append  # Add right after the last character: lead with \n (list item) or \n\n (paragraph)
+ol doc update <id> --edit-mode patch --find-text "old" --text "new"  # Replace the one passage matching --find-text (Outline 1.7.0+)
+ol doc update <id> --edit-mode <prepend|append|patch|replace> --text "..."  # Same, by name; replace is the default
 ol doc update <id> --publish              # Publish a draft (create makes drafts unless --publish)
 ol doc update <id> --publish --collection <ref>     # Publish a draft that has no collection (web UI drafts)
 ol doc update <id> --file ./doc.md --if-updated-at <updatedAt>  # Fail if the doc was saved since <updatedAt> (see Examples)
@@ -166,7 +170,14 @@ ts=$(ol doc get <id> --json | jq -r '.updatedAt')
 ol doc get <id> --raw > doc.md            # then edit doc.md
 ol doc update <id> --file doc.md --if-updated-at "$ts"
 ```
-If the document was saved after `$ts`, the update fails with `DOCUMENT_CHANGED`, or with Outline's "Document has been modified since the provided revision" when the save lands during the update; re-read and retry. Edits not yet saved from an open editor are not detected.
+If the document was saved after `$ts`, the update fails with `DOCUMENT_CHANGED`, or, from Outline 1.10.0, with Outline's "Document has been modified since the provided revision" when the save lands during the update (earlier versions ignore the revision, so only the `DOCUMENT_CHANGED` check applies); re-read and retry. Edits not yet saved from an open editor are not detected.
+
+### Add to a running log without rewriting it
+```bash
+echo "- $(date +%F): Deployed v2" | ol doc update <id> --stdin --prepend
+printf '\n\n- %s: Deployed v2\n' "$(date +%F)" | ol doc update <id> --stdin --append
+```
+With `--prepend`, `--append` or `--edit-mode prepend|append|patch`, the text goes in as given (a leading `# Heading` stays in the body and does not become the title). Outline applies the edit to the stored document, so the rest of the body, its comments and saves made meanwhile are kept. Append adds the text right after the body's last character: start it with `\n` to add a list item or `\n\n` to start a new paragraph, or it joins the last line. Prepend needs Outline 1.4.0 and patch 1.7.0; the CLI asks the server first and, on an older one, fails with `UNSUPPORTED_EDIT_MODE` without writing (`--append` works on every version). Patch matches `--find-text` against the `text` field of `ol doc get <id> --json --full` (not `--raw`, which adds the title as a heading) and fails with `TEXT_NOT_FOUND` or `TEXT_NOT_UNIQUE` unless it appears exactly once. From Outline 1.10.0, a save landing between that check and the patch fails it with "Document has been modified since the provided revision" (re-run to retry); earlier versions patch the first match.
 
 ### Attach a file and download every attachment of a document
 ```bash

@@ -128,17 +128,27 @@ async function sendWithAuth(
     return res
 }
 
+/** A failed Outline API response, with its HTTP status. */
+export class ApiRequestError extends Error {
+    status: number
+
+    constructor(message: string, status: number) {
+        super(message)
+        this.status = status
+    }
+}
+
 /**
  * Build the error thrown for a failed Outline API response, preferring the
  * message from Outline's JSON error body.
  */
-export async function toApiError(res: Response): Promise<Error> {
+export async function toApiError(res: Response): Promise<ApiRequestError> {
     let message = `API error: ${res.status} ${res.statusText}`
     try {
         const err = (await res.json()) as ApiError
         if (err.message) message = `API error: ${err.message}`
     } catch {}
-    return new Error(message)
+    return new ApiRequestError(message, res.status)
 }
 
 /**

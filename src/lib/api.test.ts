@@ -78,6 +78,25 @@ describe('apiRequest', () => {
         await expect(apiRequest('documents.list')).rejects.toThrow('Server exploded')
     })
 
+    it('carries the HTTP status on the error it throws', async () => {
+        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
+        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+            errResponse(400, 'Bad Request', {
+                error: 'validation_error',
+                message: 'text is required when using patch editMode',
+            }),
+        )
+
+        const { ApiRequestError, apiRequest } = await import('./api.js')
+        const error = await apiRequest('documents.update', { id: 'x' }).catch((e: unknown) => e)
+
+        expect(error).toBeInstanceOf(ApiRequestError)
+        expect(error).toMatchObject({
+            status: 400,
+            message: 'API error: text is required when using patch editMode',
+        })
+    })
+
     it('throws generic message when no API error body', async () => {
         const mockResponse = {
             ok: false,
