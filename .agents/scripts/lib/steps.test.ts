@@ -179,7 +179,18 @@ describe('verify covers CI', () => {
     it('reads dist/ only once the build has written it', () => {
         const step = (name: string) => VERIFY_STEPS.find((candidate) => candidate.name === name)
         expect(step('tests')?.waitFor).toContain('build')
+        expect(step('tests:agents')?.waitFor).toContain('build')
         expect(step('skill-sync')?.after).toBe('build')
+    })
+
+    it('runs the agent tooling tests whenever the tooling or their config changes', () => {
+        const step = VERIFY_STEPS.find((candidate) => candidate.name === 'tests:agents')
+        expect(step?.onlyWhenChanged).toEqual(
+            expect.arrayContaining(['.agents/', 'vitest.agents.config.ts']),
+        )
+        // Every other check reads the whole tree, so it runs on every change.
+        const limited = VERIFY_STEPS.filter((candidate) => candidate.onlyWhenChanged)
+        expect(limited.map((candidate) => candidate.name)).toEqual(['tests:agents'])
     })
 })
 

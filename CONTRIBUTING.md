@@ -28,7 +28,8 @@ After cloning the repository and installing dependencies with `npm install`, sev
 - `npm run lint:write`: Auto-fixes lint issues
 - `npm run format:check`: Checks formatting
 - `npm run format`: Auto-fixes formatting
-- `npm test`: Runs all tests
+- `npm test`: Runs the CLI's tests
+- `npm run test:agents`: Runs the tests of the agent tooling in `.agents/scripts/`
 - `npm run test:watch`: Runs tests in watch mode
 
 ## Sending a Pull Request

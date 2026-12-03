@@ -29,3 +29,6 @@ jobs:
 
             - name: Run tests
               run: npm test
+
+            - name: Run agent tooling tests
+              run: npm run test:agents

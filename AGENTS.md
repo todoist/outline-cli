@@ -44,13 +44,14 @@ npm install           # install dependencies and the git hooks
 npm run build         # compile TypeScript to dist/
 npm run dev           # watch mode (rebuild on changes)
 npm run type-check    # type check src/ and the agent tooling (.agents/scripts)
-npm test              # run all tests
+npm test              # run the package's tests in src/ (publishing runs these)
+npm run test:agents   # run the agent tooling's tests in .agents/scripts/, for changes to agent tooling
 npx vitest run src/lib/output.test.ts  # run a single test file
 npm run lint:check    # lint src/ and the agent tooling with oxlint
 npm run lint:write    # lint with oxlint and auto-fix
 npm run format        # format with oxfmt
 npm run format:check  # check formatting without writing
-npm run verify        # every check CI runs (lint, format, types, build, tests, skill sync)
+npm run verify        # every check CI runs (lint, format, types, build, tests, agent tooling tests, skill sync)
 ```
 
 **Run the CLI directly** after a build, no linking needed: `node dist/index.js --help`, `node dist/index.js <command> ...`. `npm link` makes the `ol` binary available globally.

@@ -44,7 +44,7 @@ This repository is set up so coding agents prove their work before they call it 
 
 - **`pre-commit`** refuses a commit on `main`, then lints and formats the staged files (re-staging what the tools fix) and runs the type check. Unstaged changes in a partly staged file are left alone.
 - **`commit-msg`** refuses a commit on `main` again. Lefthook runs no pre-commit job when nothing is staged, so without it an empty commit would get past.
-- **`pre-push`** refuses a push to `main`, then runs the tests. It checks `git push --dry-run` too.
+- **`pre-push`** refuses a push to `main`, then runs `npm test`. It checks `git push --dry-run` too.
 - If node is not on `PATH` (some GUI git clients), both hooks still apply the branch rule, skip the checks, and say so. CI runs the same checks.
 - The default branch is read from `origin/HEAD`, falling back to `main`. Pushes to `next`, the pre-release branch, are allowed: syncing it with `main` is a direct push (see `CONTRIBUTING.md`).
 
@@ -52,11 +52,12 @@ The release workflow commits and pushes to `main` from GitHub Actions, and `npm 
 
 ## `npm run verify`
 
-One command, every check the pull-request workflows run (`lint.yml`, `test.yml`, `check-skill-sync.yml`): lint, format, both type checks, the build, all tests and the skill sync check. It takes a few seconds, so it always checks the whole tree.
+One command, every check the pull-request workflows run (`lint.yml`, `test.yml`, `check-skill-sync.yml`): lint, format, both type checks, the build, the tests, the agent tooling's tests and the skill sync check. It takes a few seconds, so it always checks the whole tree, except for the agent tooling's tests (see below).
 
 - **Before the checks** it stops if Node is older than `package.json` requires, or if `node_modules` does not match the lockfile, transitive dependencies included (npm's own record of what it installed, `node_modules/.package-lock.json`, against `package-lock.json`). Both make checks fail, or pass, for reasons unrelated to your change.
 - **What counts as a change:** `npm run format:check` reads Markdown, JSON and YAML as well as code, so almost every file is something a local check reads. Only two files aren't: `CHANGELOG.md` (docs, which `.oxfmtrc.json` leaves out and the release writes) and `.nvmrc` (which only CI's Node setup reads). When nothing else changed since the branch left `main`, verify says there is nothing to check, or that CI is the only check for `.nvmrc`. Deleting or renaming `CHANGELOG.md` counts as code, since the agent docs name it and a test checks every file they name. `.agents/scripts/lib/tree.test.ts` runs oxfmt over a badly formatted copy of each of these and fails if oxfmt would read it.
-- **Order:** lint, format and both type checks start together with the build. The tests wait for the build, as in `test.yml`, since `.agents/scripts/package-contents.test.ts` packs `dist/`; the skill sync check imports from `dist/`, so it runs once the build has passed.
+- **Order:** lint, format and both type checks start together with the build. Both test runs wait for the build, as in `test.yml`, since `.agents/scripts/package-contents.test.ts` packs `dist/`; the skill sync check imports from `dist/`, so it runs once the build has passed.
+- **The agent tooling's tests** run only when something they read changed since `main`: the tooling itself, `vitest.agents.config.ts`, `package.json` and the lockfile, the workflows, the git and agent hook configs, the agent docs and a few more, listed as `onlyWhenChanged` on their step in `.agents/scripts/lib/steps.ts`. Otherwise verify says it skipped them and counts them as passed. CI runs them on every pull request, so a change the list misses, such as renaming a file the agent docs name, still fails there.
 - **`CI=true`** is set for the build, the tests and the skill sync check, as GitHub Actions sets it. Variables that change what the CLI does (`OL_ACCESSIBLE`, `OL_SPINNER`, `OUTLINE_API_TOKEN`, `OUTLINE_URL`, `OUTLINE_OAUTH_CLIENT_ID`, `OUTLINE_OAUTH_CALLBACK_PORT`, `FORCE_COLOR`) are removed, with a note, since CI never sets them. A real token never reaches the tests.
 - **Output:** one line per step. A failing step prints the last 30 lines of its log and the log's path under `.tmp/agents/logs/`.
 - **The record:** after a full pass it writes a content hash of every file local checks read (not `CHANGELOG.md`, not `.nvmrc`) to `.tmp/agents/verified.json`. A run that fails, or sees files change while it runs, deletes it. The push check reads it. When the tree verify passed is exactly the last commit, it also records that commit's changes since `main` by patch, in `.tmp/agents/verified-patches.json`, for the push check's rebase exemption.
@@ -154,7 +155,7 @@ Your part: answer the decision questions, and read the evidence report, especial
 - `.agents/scripts/` holds scripts and their tests, next to the skills and review checks. It is not under `scripts/` because `scripts/` ships in the npm package.
 - Skills live in `.agents/skills/`, where Codex reads them. Claude Code reads them through the symlinks in `.claude/skills/`; a test keeps the two in step.
 - The tooling, the Pi extension in `.pi/extensions/` included, runs straight from TypeScript with Node's type stripping, so it only uses erasable syntax (`.agents/scripts/tsconfig.json` enforces this). `npm run type-check` covers it with that config, since the root `tsconfig.json` covers only `src/`, and `npm run lint:check` lints it.
-- Tests run in `npm test` and CI. They copy the tools into throwaway git repositories and never touch your checkout. A test helper clears the variables git exports to hooks, since `npm test` itself runs inside `pre-push`.
+- Their tests run with `npm run test:agents`, in their own config (`vitest.agents.config.ts`), not in `npm test`. `npm test` covers what ships: publishing runs it (`prepublishOnly`), and a slow tooling test must not be able to fail a release. CI runs both on every pull request; verify runs the tooling's tests when the tooling, or something they read, changed. They copy the tools into throwaway git repositories and never touch your checkout. A test helper clears the variables git exports to hooks, in case they run from one.
 
 ## Releases
 
