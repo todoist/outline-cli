@@ -1,5 +1,6 @@
 import type { ConfirmationOptions } from '@todoist/cli-core'
 import { type Command, Option } from 'commander'
+import { outputItem } from './output.js'
 
 export type DeleteOptions = {
     yes?: boolean
@@ -26,5 +27,5 @@ export function toConfirmationOptions(opts: DeleteOptions): ConfirmationOptions 
 }
 
 export function printDeleted(id: string, opts: DeleteOptions): void {
-    console.log(opts.json ? JSON.stringify({ id, deleted: true }, null, 2) : 'Deleted.')
+    outputItem({ id, deleted: true }, () => 'Deleted.', undefined, { json: opts.json })
 }

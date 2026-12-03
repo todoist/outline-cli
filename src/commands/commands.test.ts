@@ -791,7 +791,8 @@ describe('document delete confirmation', () => {
         expect(output()).toEqual([
             '[dry-run] Would delete document:',
             '  Document: My Doc',
-            '  ID: abc123',
+            '  ID: 0b2d5f0e-6a43-4b8e-9d3c-8c1f2a7e4d61',
+            '  URL ID: abc123',
             'Run without --dry-run to execute.',
         ])
     })

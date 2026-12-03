@@ -301,7 +301,11 @@ export function registerDocumentCommand(program: Command): void {
                     command,
                     action: 'delete document',
                     summary: `Would delete document: ${document.title} (${document.urlId})`,
-                    details: { Document: document.title, ID: document.urlId },
+                    details: {
+                        Document: document.title,
+                        ID: document.id,
+                        'URL ID': document.urlId,
+                    },
                 })
             ) {
                 return
