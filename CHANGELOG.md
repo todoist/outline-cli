@@ -1,3 +1,9 @@
+## [3.2.1](https://github.com/todoist/outline-cli/compare/v3.2.0...v3.2.1) (2026-12-03)
+
+### Bug Fixes
+
+* stop publishing from running the agent tooling tests ([#207](https://github.com/todoist/outline-cli/issues/207)) ([4dbabf3](https://github.com/todoist/outline-cli/commit/4dbabf3113eb5d626ddddb07d22cfd7f97cc5e3f))
+
 ## [3.2.0](https://github.com/todoist/outline-cli/compare/v3.1.8...v3.2.0) (2026-12-03)
 
 ### Features
