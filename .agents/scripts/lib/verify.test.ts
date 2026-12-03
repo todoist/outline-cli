@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readPassedPatches } from './patches.ts'
@@ -235,6 +235,25 @@ describe('a step that runs only when what it reads changed', () => {
         expect(result).toEqual({ ok: true, recorded: true })
         expect(lines.some((line) => line.startsWith('✓ after-agents'))).toBe(true)
         expect(lines.some((line) => line.startsWith('✓ waits-for-agents'))).toBe(true)
+    })
+
+    it.each([
+        ['a deleted file', () => rmSync(join(repo.dir, 'src/a.ts'))],
+        ['a deleted doc', () => rmSync(join(repo.dir, 'CHANGELOG.md'))],
+        [
+            'a renamed file',
+            () => renameSync(join(repo.dir, 'src/a.ts'), join(repo.dir, 'src/b.ts')),
+        ],
+    ])('runs for %s, since the agent docs may name it', async (_name, change) => {
+        change()
+        await verify([agentTests()])
+        expect(lines.some((line) => line.startsWith('✗ tests:agents (exit 3'))).toBe(true)
+    })
+
+    it('runs when nothing changed, as every step does then', async () => {
+        await verify([agentTests()])
+        expect(lines[0]).toBe('No changes since main; checking the tree anyway.')
+        expect(lines.some((line) => line.startsWith('✗ tests:agents (exit 3'))).toBe(true)
     })
 
     it('runs without a default branch to compare with', async () => {

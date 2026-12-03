@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createWriteStream, mkdirSync, readFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { cleanGitEnv, git } from './git.ts'
 import { forgetPassedPatch, recordPassedPatch } from './patches.ts'
@@ -24,8 +24,9 @@ export type Step = {
     waitFor?: string[]
     env?: Record<string, string>
     /**
-     * Runs only when a path changed since the base starts with one of these. CI runs the step on
-     * every pull request regardless.
+     * Runs only when a path changed since the base starts with one of these, or a file was deleted
+     * or renamed (the agent docs may name it). With nothing changed it runs, as every step does.
+     * CI runs the step on every pull request regardless.
      */
     onlyWhenChanged?: string[]
 }
@@ -80,7 +81,7 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyResult> {
     const logDir = join(stateDir(root), 'logs')
     mkdirSync(logDir, { recursive: true })
     const skipped = new Set(
-        steps.filter((step) => nothingItReadsChanged(step, changes)).map((step) => step.name),
+        steps.filter((step) => nothingItReadsChanged(root, step, changes)).map((step) => step.name),
     )
     for (const name of skipped) {
         out(
@@ -112,9 +113,12 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyResult> {
 }
 
 /** Whether a step that reads only some paths can be left out: none of them changed. */
-function nothingItReadsChanged(step: Step, changes: string[] | undefined): boolean {
+function nothingItReadsChanged(root: string, step: Step, changes: string[] | undefined): boolean {
     const prefixes = step.onlyWhenChanged
-    if (changes === undefined || prefixes === undefined) return false
+    // With nothing changed, verify checks the whole tree, so every step runs.
+    if (changes === undefined || changes.length === 0 || prefixes === undefined) return false
+    // A deleted or renamed file can be one the agent docs name, which the tests check exists.
+    if (changes.some((path) => !existsSync(join(root, path)))) return false
     return !changes.some((path) => prefixes.some((prefix) => path.startsWith(prefix)))
 }
 

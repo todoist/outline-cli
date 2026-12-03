@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -183,6 +183,11 @@ describe('verify covers CI', () => {
         expect(step('skill-sync')?.after).toBe('build')
     })
 
+    it('starts the agent tooling tests after the package tests, so two runs do not compete', () => {
+        const step = VERIFY_STEPS.find((candidate) => candidate.name === 'tests:agents')
+        expect(step?.waitFor).toContain('tests')
+    })
+
     it('runs the agent tooling tests whenever the tooling or their config changes', () => {
         const step = VERIFY_STEPS.find((candidate) => candidate.name === 'tests:agents')
         expect(step?.onlyWhenChanged).toEqual(
@@ -191,6 +196,14 @@ describe('verify covers CI', () => {
         // Every other check reads the whole tree, so it runs on every change.
         const limited = VERIFY_STEPS.filter((candidate) => candidate.onlyWhenChanged)
         expect(limited.map((candidate) => candidate.name)).toEqual(['tests:agents'])
+    })
+
+    it('limits the agent tooling tests only to paths that exist', () => {
+        const step = VERIFY_STEPS.find((candidate) => candidate.name === 'tests:agents')
+        // hook-wiring.test.ts checks .cursor/ holds no hooks file, so adding one runs the tests.
+        const expected = (step?.onlyWhenChanged ?? []).filter((path) => path !== '.cursor/')
+        expect(expected.length).toBeGreaterThan(0)
+        expect(expected.filter((path) => !existsSync(join(REPO_ROOT, path)))).toEqual([])
     })
 })
 

@@ -80,6 +80,15 @@ export const CHECKED_WORKFLOWS = [
     '.github/workflows/test.yml',
 ]
 
+/**
+ * The agent instructions outside .agents/. instructions.test.ts checks every path they name, and
+ * verify counts every one as code, since the format check reads Markdown; tree.test.ts checks that.
+ */
+export const AGENT_DOCS = new Set(['AGENTS.md', 'CODEBASE.md', 'docs/agents.md'])
+
+/** Where the test helpers the write-tests skill names live; instructions.test.ts reads them. */
+export const TEST_HELPER_PATHS = ['src/_fixtures/']
+
 /** The kind of file, as far as local checks are concerned. */
 export type FileKind = 'docs' | 'unchecked' | 'code'
 

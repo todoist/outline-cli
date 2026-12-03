@@ -6,6 +6,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { git } from './lib/git.ts'
 import { REPO_ROOT } from './lib/test-repo.ts'
+import { AGENT_DOCS, TEST_HELPER_PATHS } from './lib/tree.ts'
 
 const SKILLS_DIR = join(REPO_ROOT, '.agents/skills')
 const skills = readdirSync(SKILLS_DIR).filter((name) => !name.startsWith('.'))
@@ -18,12 +19,8 @@ function markdownFiles(dir: string): string[] {
     })
 }
 
-// The agent instructions outside .agents/. Verify counts every one as code, since the format check
-// reads Markdown; .agents/scripts/lib/tree.test.ts checks that.
-const AGENT_DOCS = ['AGENTS.md', 'CODEBASE.md', 'docs/agents.md']
-
 const DOCS = [
-    ...AGENT_DOCS.map((path) => join(REPO_ROOT, path)),
+    ...[...AGENT_DOCS].map((path) => join(REPO_ROOT, path)),
     ...markdownFiles(join(REPO_ROOT, '.agents')),
 ]
 
@@ -185,13 +182,14 @@ it('names only test helpers that src/_fixtures/ or @todoist/cli-core/testing exp
     const skill = readFileSync(join(SKILLS_DIR, 'write-tests/SKILL.md'), 'utf8')
     const section = skill.split('## Helpers')[1]?.split('\n## ')[0] ?? ''
     const named = [...section.matchAll(/`(\w+)`/g)].map((match) => match[1] ?? '')
-    const fixturesDir = join(REPO_ROOT, 'src/_fixtures')
-    const local = readdirSync(fixturesDir).flatMap((file) =>
-        [
-            ...readFileSync(join(fixturesDir, file), 'utf8').matchAll(
-                /^export (?:async )?(?:function|const|type) (\w+)/gm,
-            ),
-        ].map((match) => match[1]),
+    const local = TEST_HELPER_PATHS.flatMap((dir) =>
+        readdirSync(join(REPO_ROOT, dir)).flatMap((file) =>
+            [
+                ...readFileSync(join(REPO_ROOT, dir, file), 'utf8').matchAll(
+                    /^export (?:async )?(?:function|const|type) (\w+)/gm,
+                ),
+            ].map((match) => match[1]),
+        ),
     )
     const shared = Object.keys(await import('@todoist/cli-core/testing'))
     expect(named.length).toBeGreaterThan(5)

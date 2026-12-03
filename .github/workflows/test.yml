@@ -2,6 +2,9 @@ name: Tests
 
 on:
     pull_request:
+    # Every merge runs both test suites too, apart from publishing, which runs only `npm test`.
+    push:
+        branches: [main, next]
 
 permissions:
     contents: read
