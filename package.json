@@ -32,6 +32,7 @@
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"test": "vitest run",
+		"test:agents": "vitest run --config vitest.agents.config.ts",
 		"test:watch": "vitest",
 		"verify": "node .agents/scripts/verify.ts",
 		"review:worktree": "node .agents/scripts/review-worktree.ts",

@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createWriteStream, mkdirSync, readFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { cleanGitEnv, git } from './git.ts'
 import { forgetPassedPatch, recordPassedPatch } from './patches.ts'
@@ -23,6 +23,12 @@ export type Step = {
     /** Starts only after these steps have finished, passed or not: they share files on disk. */
     waitFor?: string[]
     env?: Record<string, string>
+    /**
+     * Runs only when a path changed since the base starts with one of these, or a file was deleted
+     * or renamed (the agent docs may name it). With nothing changed it runs, as every step does.
+     * CI runs the step on every pull request regardless.
+     */
+    onlyWhenChanged?: string[]
 }
 
 export type VerifyOptions = {
@@ -41,10 +47,12 @@ const LOG_TAIL_LINES = 30
 export async function runVerify(options: VerifyOptions): Promise<VerifyResult> {
     const { root, steps, base, baseName = 'main', out = console.log } = options
 
+    // What changed since the base, or undefined when there is no base and every step runs.
+    let changes: string[] | undefined
     if (base === undefined) {
         out(`No ${baseName} branch found, so checking the whole tree.`)
     } else {
-        const changes = changedSince(root, base)
+        changes = changedSince(root, base)
         const kinds = new Set(
             changes.map((path) => (needsChecks(root, path) ? 'code' : classify(path))),
         )
@@ -72,7 +80,15 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyResult> {
 
     const logDir = join(stateDir(root), 'logs')
     mkdirSync(logDir, { recursive: true })
-    const passed = await runSteps(root, steps, logDir, out)
+    const skipped = new Set(
+        steps.filter((step) => nothingItReadsChanged(root, step, changes)).map((step) => step.name),
+    )
+    for (const name of skipped) {
+        out(
+            `- ${name} skipped: nothing it reads changed since ${baseName}; CI runs it on every pull request`,
+        )
+    }
+    const passed = await runSteps(root, steps, logDir, out, skipped)
     if (!passed) return { ok: false, recorded: false }
 
     const after = snapshot(root)
@@ -96,16 +112,33 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyResult> {
     return { ok: true, recorded: true }
 }
 
+/** Whether a step that reads only some paths can be left out: none of them changed. */
+function nothingItReadsChanged(root: string, step: Step, changes: string[] | undefined): boolean {
+    const prefixes = step.onlyWhenChanged
+    // With nothing changed, verify checks the whole tree, so every step runs.
+    if (changes === undefined || changes.length === 0 || prefixes === undefined) return false
+    // A deleted or renamed file can be one the agent docs name, which the tests check exists.
+    if (changes.some((path) => !existsSync(join(root, path)))) return false
+    return !changes.some((path) => prefixes.some((prefix) => path.startsWith(prefix)))
+}
+
 async function runSteps(
     root: string,
     steps: Step[],
     logDir: string,
     out: (line: string) => void,
+    /** Steps left out, which count as passed, so the steps after them still run. */
+    skipped: Set<string>,
 ): Promise<boolean> {
     const results = new Map<string, Promise<boolean>>()
     const start = (step: Step): Promise<boolean> => {
         const existing = results.get(step.name)
         if (existing) return existing
+        if (skipped.has(step.name)) {
+            const result = Promise.resolve(true)
+            results.set(step.name, result)
+            return result
+        }
         const find = (name: string) => {
             const found = steps.find((s) => s.name === name)
             if (!found) throw new Error(`step ${step.name} runs after unknown ${name}`)

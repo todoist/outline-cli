@@ -14,7 +14,7 @@ export const REPO_ROOT = CHECKOUT_ROOT
 /** Environment for a test process: no hook variables, no user git config, no CI exemption. */
 export function isolatedEnv(overrides: Record<string, string | undefined> = {}): NodeJS.ProcessEnv {
     // Clears the variables git exports to hooks. Left in place, a git command in a test would
-    // act on the real repository: `npm test` runs inside the pre-push hook.
+    // act on the real repository when the tests run from a hook.
     const env = cleanGitEnv()
     // DISABLE_AGENT_GUARD and LEFTHOOK=0 may be set by the person or agent running the tests; they
     // would turn off what the tests check.
