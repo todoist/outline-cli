@@ -11,7 +11,7 @@ Find the command most like the one you are building and read it with its test: `
 
 ## 2. Settle decisions in one round
 
-List what the request leaves open: command, alias and flag names (the verbs `list`, `get`, `create`, `update` and `delete`, and the flags other commands use), positional argument or named flag, the human and `--json` output and its essential keys, error codes, whether it needs `--confirm`, which Outline API endpoints it calls. Ask the owner all of them at once, each with your recommendation. Don't ask what the code can answer. Done when every decision has an answer.
+List what the request leaves open: command, alias and flag names (the verbs `list`, `get`, `create`, `update` and `delete`, and the flags other commands use), positional argument or named flag, the human and `--json` output and its essential keys, error codes, whether it is a delete that needs `--yes` and `--dry-run`, which Outline API endpoints it calls. Ask the owner all of them at once, each with your recommendation. Don't ask what the code can answer. Done when every decision has an answer.
 
 ## 3. Write "done" as checkable behaviours
 

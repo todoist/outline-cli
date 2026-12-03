@@ -72,6 +72,7 @@ Each file in `src/commands/` exports a `registerXxxCommand(program)` that builds
 - **output.ts:** `outputItem()` and `outputList()` for human, `--json` (essential keys, or all with `--full`) and `--ndjson` output; `formatError()` / `formatErrorJson()`.
 - **errors.ts:** `CliError` and the `ErrorCode` type, over cli-core's error class (`BaseCliError`).
 - **refs.ts:** resolves documents and collections from an ID, URL, slug or name.
+- **delete-options.ts:** `addDeleteOptions()` (`--yes`, `--dry-run`, `--json`, hidden `--confirm`), `toConfirmationOptions()` for cli-core's `requireConfirmation` / `previewUnlessConfirmed`, and `printDeleted()`.
 - **attachments.ts:** upload, download and the parsing of attachment links in document text.
 - **global-args.ts:** `--json`, `--ndjson`, `--accessible` (`OL_ACCESSIBLE`), `--no-spinner` (`OL_SPINNER`) and the root `--user` flag, read before Commander parses.
 - **spinner.ts:** `withSpinner()` from cli-core; off when not a TTY, in JSON output, in CI and with `--no-spinner`.

@@ -44,7 +44,7 @@ Take documents and collections by ID, URL, slug or name, and resolve them with `
 
 Throw `CliError(code, message, hints)` for anything the user can fix, and add a new code to the `ErrorCode` type. The message names the exact problem; the hints give a working command or the valid values. Check flags and input before any API call.
 
-- A delete takes `--confirm`, and without it throws `CONFIRMATION_REQUIRED` before calling the API (see the `delete` subcommand in `src/commands/attachment.ts`).
+- A delete gets `addDeleteOptions` (`--yes`, `--dry-run`, `--json`, hidden `--confirm`), checks cli-core's `requireConfirmation` before calling the API and previews with `previewUnlessConfirmed` unless `--yes` (see the `delete` subcommand in `src/commands/attachment.ts`).
 - Flags that can't be used together throw `CONFLICTING_OPTIONS`.
 - Never prompt or wait for input: take everything from arguments, flags or `--stdin` (read with `readStdin()` from `@todoist/cli-core`).
 
@@ -56,7 +56,7 @@ Always test:
 
 - the API call, with its exact path and body (`toHaveBeenCalledWith`);
 - the human output, and the `--json` output parsed and compared with `toEqual`;
-- that a delete without `--confirm`, or a bad flag, fails with its error code and never calls the API.
+- that a delete without `--yes` previews and never deletes, that under `--json` it fails with `CONFIRMATION_REQUIRED` and never calls the API, and that a bad flag fails with its error code.
 
 ## 8. Skill content (`src/lib/skills/content.ts`)
 
