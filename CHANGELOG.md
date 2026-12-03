@@ -1,3 +1,9 @@
+## [3.2.0](https://github.com/todoist/outline-cli/compare/v3.1.8...v3.2.0) (2026-12-03)
+
+### Features
+
+* add --yes and --dry-run to deletes, from cli-core's confirmation flow ([#205](https://github.com/todoist/outline-cli/issues/205)) ([5215467](https://github.com/todoist/outline-cli/commit/521546758cb90e04089d9b1a381c42ea0b6c5562))
+
 ## [3.1.8](https://github.com/todoist/outline-cli/compare/v3.1.7...v3.1.8) (2026-11-30)
 
 ### Bug Fixes
