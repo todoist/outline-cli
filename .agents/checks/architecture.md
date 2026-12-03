@@ -8,7 +8,7 @@ Rules lint and types can't express. Most are written in `AGENTS.md` and `CODEBAS
 - An Outline API call made with `fetch` instead of `apiRequest` from `src/lib/api.ts`, or a new endpoint missing from `API_SPINNER_CONFIG` there.
 - A document or collection reference parsed by hand instead of resolved through `src/lib/refs.ts`, or output printed by hand instead of through `outputItem` / `outputList` in `src/lib/output.ts`.
 - A command that prompts or waits for terminal input instead of taking arguments, flags or `--stdin`.
-- A delete without `--confirm`, or one that calls the API before checking it.
+- A delete that skips `requireConfirmation` / `previewUnlessConfirmed` (`--yes`, `--dry-run`), or calls the API before `requireConfirmation`.
 - A new command group whose `registerXxxCommand` isn't called in `src/index.ts`.
 - A helper that duplicates one in `src/lib/`, `src/transport/` or `@todoist/cli-core`. Where cli-core has a convention, the CLI follows it.
 

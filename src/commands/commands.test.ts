@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util'
 import { captureConsole, createTestProgram, mockStdin } from '@todoist/cli-core/testing'
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lines, mockOutlineAuthModule, mockProcessExit } from '../_fixtures/testing.js'
@@ -700,5 +701,210 @@ describe('collection commands', () => {
             limit: 25,
             offset: 0,
         })
+    })
+})
+
+describe('document delete confirmation', () => {
+    let log: MockInstance
+
+    const DOC = {
+        id: '0b2d5f0e-6a43-4b8e-9d3c-8c1f2a7e4d61',
+        title: 'My Doc',
+        url: '/doc/my-doc-abc123',
+        urlId: 'abc123',
+    }
+
+    beforeEach(async () => {
+        vi.clearAllMocks()
+        log = captureConsole()
+        const { apiRequest } = await import('../lib/api.js')
+        ;(apiRequest as ReturnType<typeof vi.fn>).mockImplementation(async (endpoint: string) =>
+            endpoint === 'documents.info' ? { data: DOC } : { data: undefined },
+        )
+    })
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    async function run(...args: string[]) {
+        const { registerDocumentCommand } = await import('./document.js')
+        const program = createTestProgram(registerDocumentCommand)
+        await program.parseAsync(['node', 'ol', 'document', 'delete', ...args])
+    }
+
+    function output(): string[] {
+        return lines(log).map((line) => stripVTControlCharacters(line))
+    }
+
+    it('without --yes previews the document and deletes nothing', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await run('my-doc-abc123')
+
+        expect(apiRequest).not.toHaveBeenCalledWith('documents.delete', expect.anything())
+        expect(output()).toEqual([
+            'Would delete document: My Doc (abc123)',
+            'Use --yes to confirm.',
+        ])
+    })
+
+    it('with --yes deletes the resolved document', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await run('my-doc-abc123', '--yes')
+
+        expect(apiRequest).toHaveBeenCalledWith('documents.delete', { id: DOC.id })
+        expect(output()).toEqual(['Deleted.'])
+    })
+
+    it('still accepts --confirm in place of --yes', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await run('my-doc-abc123', '--confirm')
+
+        expect(apiRequest).toHaveBeenCalledWith('documents.delete', { id: DOC.id })
+    })
+
+    it('with --yes --json prints the deleted id as JSON', async () => {
+        await run('my-doc-abc123', '--yes', '--json')
+
+        expect(JSON.parse(output().join('\n'))).toEqual({ id: DOC.id, deleted: true })
+    })
+
+    it('under --json without --yes throws CONFIRMATION_REQUIRED before any request', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await expect(run('my-doc-abc123', '--json')).rejects.toMatchObject({
+            code: 'CONFIRMATION_REQUIRED',
+            message: 'Pass --yes to execute ol document delete, or --dry-run to preview it.',
+        })
+        expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it('with --dry-run prints the dry-run preview, even with --yes', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await run('my-doc-abc123', '--dry-run', '--yes')
+
+        expect(apiRequest).not.toHaveBeenCalledWith('documents.delete', expect.anything())
+        expect(output()).toEqual([
+            '[dry-run] Would delete document:',
+            '  Document: My Doc',
+            '  ID: abc123',
+            'Run without --dry-run to execute.',
+        ])
+    })
+
+    it('with --dry-run --json prints the JSON preview', async () => {
+        await run('my-doc-abc123', '--dry-run', '--json')
+
+        expect(JSON.parse(output().join('\n'))).toEqual({
+            status: 'preview',
+            command: 'ol document delete',
+            messages: ['Would delete document: My Doc (abc123)'],
+        })
+    })
+
+    it('lists --yes and --dry-run in help but not --confirm', async () => {
+        const { registerDocumentCommand } = await import('./document.js')
+        const program = createTestProgram(registerDocumentCommand)
+        const help = program.commands
+            .find((c) => c.name() === 'document')
+            ?.commands.find((c) => c.name() === 'delete')
+            ?.helpInformation()
+
+        expect(help).toContain('--yes')
+        expect(help).toContain('--dry-run')
+        expect(help).not.toContain('--confirm')
+    })
+})
+
+describe('collection delete confirmation', () => {
+    let log: MockInstance
+
+    const COLLECTION = {
+        id: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+        name: 'Engineering',
+        documentCount: 42,
+    }
+
+    beforeEach(async () => {
+        vi.clearAllMocks()
+        log = captureConsole()
+        const { apiRequest } = await import('../lib/api.js')
+        ;(apiRequest as ReturnType<typeof vi.fn>).mockImplementation(async (endpoint: string) =>
+            endpoint === 'collections.info' ? { data: COLLECTION } : { data: undefined },
+        )
+    })
+
+    afterEach(() => {
+        vi.restoreAllMocks()
+    })
+
+    async function run(...args: string[]) {
+        const { registerCollectionCommand } = await import('./collection.js')
+        const program = createTestProgram(registerCollectionCommand)
+        await program.parseAsync(['node', 'ol', 'collection', 'delete', ...args])
+    }
+
+    function output(): string[] {
+        return lines(log).map((line) => stripVTControlCharacters(line))
+    }
+
+    it('without --yes previews the collection and deletes nothing', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await run(COLLECTION.id)
+
+        expect(apiRequest).not.toHaveBeenCalledWith('collections.delete', expect.anything())
+        expect(output()).toEqual([
+            `Would delete collection: Engineering (${COLLECTION.id})`,
+            'Use --yes to confirm.',
+        ])
+    })
+
+    it('with --yes deletes the resolved collection', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await run(COLLECTION.id, '--yes')
+
+        expect(apiRequest).toHaveBeenCalledWith('collections.delete', { id: COLLECTION.id })
+        expect(output()).toEqual(['Deleted.'])
+    })
+
+    it('still accepts --confirm in place of --yes', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await run(COLLECTION.id, '--confirm')
+
+        expect(apiRequest).toHaveBeenCalledWith('collections.delete', { id: COLLECTION.id })
+    })
+
+    it('under --json without --yes throws CONFIRMATION_REQUIRED before any request', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+
+        await expect(run(COLLECTION.id, '--json')).rejects.toMatchObject({
+            code: 'CONFIRMATION_REQUIRED',
+            message: 'Pass --yes to execute ol collection delete, or --dry-run to preview it.',
+        })
+        expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it('with --dry-run prints the dry-run preview', async () => {
+        await run(COLLECTION.id, '--dry-run')
+
+        expect(output()).toEqual([
+            '[dry-run] Would delete collection:',
+            '  Collection: Engineering',
+            `  ID: ${COLLECTION.id}`,
+            'Run without --dry-run to execute.',
+        ])
+    })
+
+    it('with --yes --json prints the deleted id as JSON', async () => {
+        await run(COLLECTION.id, '--yes', '--json')
+
+        expect(JSON.parse(output().join('\n'))).toEqual({ id: COLLECTION.id, deleted: true })
     })
 })

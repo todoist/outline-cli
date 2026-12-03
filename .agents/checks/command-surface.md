@@ -8,7 +8,7 @@ What people and agents see: command names and aliases, flag names, help text, hu
 - A command or flag change not reflected in `SKILL_CONTENT` (`src/lib/skills/content.ts`), `skills/outline-cli/SKILL.md` and the `## Commands` list in `README.md`, or an example there that no longer runs.
 - Human output that puts the id before the name, or carries meaning only by colour or symbols, with no `--accessible` alternative.
 - Results printed to stderr or diagnostics to stdout; a spinner, prompt or hint on stdout in `--json` or `--ndjson` mode.
-- A flag named differently from the same flag elsewhere (`--json`, `--ndjson`, `--full`, `--limit`, `--offset`, `--collection`, `--doc`, `--confirm`, `--force`), or a new verb where `list`, `get`, `create`, `update` or `delete` fits.
+- A flag named differently from the same flag elsewhere (`--json`, `--ndjson`, `--full`, `--limit`, `--offset`, `--collection`, `--doc`, `--yes`, `--dry-run`, `--force`), or a new verb where `list`, `get`, `create`, `update` or `delete` fits.
 - An error message that does not name the problem, or hints without a working command.
 
 ## Fine

@@ -1,7 +1,14 @@
+import { previewUnlessConfirmed, requireConfirmation } from '@todoist/cli-core'
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { apiRequest } from '../lib/api.js'
-import { formatError, getOutputOptions, outputItem, outputList } from '../lib/output.js'
+import {
+    addDeleteOptions,
+    type DeleteOptions,
+    printDeleted,
+    toConfirmationOptions,
+} from '../lib/delete-options.js'
+import { getOutputOptions, outputItem, outputList } from '../lib/output.js'
 import { resolveCollectionId, resolveCollectionRef } from '../lib/refs.js'
 
 interface Collection {
@@ -106,22 +113,26 @@ export function registerCollectionCommand(program: Command): void {
             }
         })
 
-    col.command('delete <id>')
-        .description('Delete a collection')
-        .option('--confirm', 'Skip confirmation')
-        .action(async (id: string, opts) => {
-            if (!opts.confirm) {
-                console.error(
-                    formatError(
-                        'CONFIRMATION_REQUIRED',
-                        'Delete operation requires confirmation.',
-                        ['Use --confirm flag to proceed with deletion'],
-                    ),
-                )
-                process.exit(1)
+    addDeleteOptions(col.command('delete <id>').description('Delete a collection')).action(
+        async (id: string, opts: DeleteOptions) => {
+            const command = 'ol collection delete'
+            const confirmation = toConfirmationOptions(opts)
+            requireConfirmation(confirmation, { command })
+
+            const collection = await resolveCollectionRef(id)
+            if (
+                previewUnlessConfirmed(confirmation, {
+                    command,
+                    action: 'delete collection',
+                    summary: `Would delete collection: ${collection.name} (${collection.id})`,
+                    details: { Collection: collection.name, ID: collection.id },
+                })
+            ) {
+                return
             }
-            const resolvedId = await resolveCollectionId(id)
-            await apiRequest('collections.delete', { id: resolvedId })
-            console.log('Deleted.')
-        })
+
+            await apiRequest('collections.delete', { id: collection.id })
+            printDeleted(collection.id, opts)
+        },
+    )
 }
