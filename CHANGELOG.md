@@ -1,3 +1,10 @@
+## [3.2.2](https://github.com/todoist/outline-cli/compare/v3.2.1...v3.2.2) (2026-12-08)
+
+### Bug Fixes
+
+* **deps:** update dependency marked to v18.4.0 ([#210](https://github.com/todoist/outline-cli/issues/210)) ([7e187d9](https://github.com/todoist/outline-cli/commit/7e187d96a5f9e3ac8e155d14999432f8ac4ffa4e))
+* **deps:** update dependency undici to v7.30.3 ([#211](https://github.com/todoist/outline-cli/issues/211)) ([c683909](https://github.com/todoist/outline-cli/commit/c6839095663e3fdd5c270e06e06dbc97661f2d70))
+
 ## [3.2.1](https://github.com/todoist/outline-cli/compare/v3.2.0...v3.2.1) (2026-12-03)
 
 ### Bug Fixes
