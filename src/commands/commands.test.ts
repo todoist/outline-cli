@@ -278,6 +278,74 @@ describe('document commands', () => {
         })
     })
 
+    it('document update --append sends the text after a blank line and prints "Appended to"', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+        ;(apiRequest as ReturnType<typeof vi.fn>).mockResolvedValue({
+            data: { id: 'doc-id', title: 'Journal', urlId: 'abc123', collectionId: 'c1' },
+        })
+
+        const { registerDocumentCommand } = await import('./document.js')
+        const program = createTestProgram(registerDocumentCommand)
+
+        await program.parseAsync([
+            'node',
+            'ol',
+            'document',
+            'update',
+            'abc123',
+            '--append',
+            '--text',
+            'More.',
+        ])
+
+        expect(apiRequest).toHaveBeenLastCalledWith('documents.update', {
+            id: 'doc-id',
+            text: '\n\nMore.',
+            append: true,
+        })
+        expect(lines(log)[0]).toContain('Appended to: Journal')
+    })
+
+    it('document update --append keeps a leading heading as content, not the title', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+        ;(apiRequest as ReturnType<typeof vi.fn>).mockResolvedValue({
+            data: { id: 'doc-id', title: 'Journal', urlId: 'abc123', collectionId: 'c1' },
+        })
+        mockStdin('# Notes\n\nBody.\n')
+
+        const { registerDocumentCommand } = await import('./document.js')
+        const program = createTestProgram(registerDocumentCommand)
+
+        await program.parseAsync([
+            'node',
+            'ol',
+            'document',
+            'update',
+            'abc123',
+            '--append',
+            '--stdin',
+        ])
+
+        expect(apiRequest).toHaveBeenLastCalledWith('documents.update', {
+            id: 'doc-id',
+            text: '\n\n# Notes\n\nBody.\n',
+            append: true,
+        })
+    })
+
+    it('document update --append without text fails with MISSING_OPTION before any API call', async () => {
+        const { apiRequest } = await import('../lib/api.js')
+        ;(apiRequest as ReturnType<typeof vi.fn>).mockClear()
+
+        const { registerDocumentCommand } = await import('./document.js')
+        const program = createTestProgram(registerDocumentCommand)
+
+        await expect(
+            program.parseAsync(['node', 'ol', 'document', 'update', 'abc123', '--append']),
+        ).rejects.toMatchObject({ code: 'MISSING_OPTION' })
+        expect(apiRequest).not.toHaveBeenCalled()
+    })
+
     it('document create --stdin sends the piped markdown as the body', async () => {
         const { apiRequest } = await import('../lib/api.js')
         const mockApiRequest = apiRequest as ReturnType<typeof vi.fn>
