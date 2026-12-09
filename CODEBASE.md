@@ -56,7 +56,7 @@ src/
 │  ├─ changelog.ts, update/   # Thin wrappers over @todoist/cli-core/commands
 ├─ lib/                   # Shared helpers (catalogue below)
 │  └─ skills/             # SKILL_CONTENT and the per-agent installers behind `ol skill`
-├─ transport/             # fetch with retries, and the undici dispatcher (proxy support)
+├─ transport/             # outlineFetch: @todoist/sdk-core's default fetch (proxy support, decompression)
 ├─ types/                 # Type declarations for untyped packages
 └─ _fixtures/             # Shared test fixtures and helpers (left out of the build)
 ```
@@ -81,8 +81,8 @@ Each file in `src/commands/` exports a `registerXxxCommand(program)` that builds
 ## Testing
 
 - **Runner:** vitest. `npm test` (one-shot) and `npm run test:watch` run the tests in `src/`, which publishing runs too. The agent tooling's tests in `.agents/scripts/` run separately, with `npm run test:agents` (`vitest.agents.config.ts`).
-- **Location:** colocated `*.test.ts` next to the module under test; shared fixtures in `src/_fixtures/auth.ts`, `src/_fixtures/testing.ts` and `src/_fixtures/proxy-env.ts`.
-- **Mocks:** `vi.mock` of `src/lib/api.ts` (`apiRequest`) and `src/lib/auth.ts` (`mockOutlineAuthModule()`), and a stubbed global `fetch` for the API and transport layers. `@todoist/cli-core/testing` provides `createTestProgram`, `captureConsole`, `captureStream` and `mockStdin`.
+- **Location:** colocated `*.test.ts` next to the module under test; shared fixtures in `src/_fixtures/auth.ts` and `src/_fixtures/testing.ts`.
+- **Mocks:** `vi.mock` of `src/lib/api.ts` (`apiRequest`) and `src/lib/auth.ts` (`mockOutlineAuthModule()`), and of `src/transport/outline-fetch.ts` (`outlineFetch`) for the API layer; the transport's own test runs a local HTTP server. `@todoist/cli-core/testing` provides `createTestProgram`, `captureConsole`, `captureStream` and `mockStdin`.
 - **Config:** `vitest.config.ts` inlines `@todoist/cli-core` so module mocks reach its imports. `vitest.agents.config.ts` runs only `.agents/scripts/`.
 
 ## Build & tooling

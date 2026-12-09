@@ -9,7 +9,7 @@ import {
     type MigrateAuthResult,
     type TokenBundle,
 } from '@todoist/cli-core/auth'
-import { fetchWithRetry } from '../transport/fetch-with-retry.js'
+import { outlineFetch } from '../transport/outline-fetch.js'
 import { apiRequest } from './api.js'
 import { LEGACY_CLEAR_PAYLOAD, SECURE_STORE_SERVICE, TOKEN_ENV_VAR } from './auth-constants.js'
 import { getBaseUrl, getOAuthClientId } from './auth.js'
@@ -119,13 +119,14 @@ async function resolveClientId(flags: Record<string, unknown>): Promise<string> 
 }
 
 /**
- * Routes cli-core's OAuth HTTP through outline's transport so the proxy /
- * decompression dispatcher applies — to the token exchange AND the
- * oauth4webapi refresh grant (cli-core threads this into oauth4webapi's
- * `customFetch`), which would otherwise capture the bare global `fetch`.
+ * Routes cli-core's OAuth requests through the CLI's own fetch, so they get its
+ * proxy support too: the token exchange, and the oauth4webapi refresh grant
+ * (cli-core passes this on as oauth4webapi's `customFetch`), which would
+ * otherwise use the bare global `fetch`. Both pass the URL as a string, and
+ * undici's `Response` passes oauth4webapi's check for a `Response`.
  */
-const outlineFetch: typeof fetch = (input, init) =>
-    fetchWithRetry({ url: input as RequestInfo | URL, options: init ?? {} })
+const oauthFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    outlineFetch(input instanceof Request ? input.url : input.toString(), init)) as typeof fetch
 
 export function createOutlineAuthProvider(): AuthProvider<OutlineAccount> {
     // Captured at `authorize` (which may prompt for it) and reused by
@@ -160,7 +161,7 @@ export function createOutlineAuthProvider(): AuthProvider<OutlineAccount> {
             const base = baseUrl ?? (await getBaseUrl())
             return identifyAccount(token, base, handshake.clientId as string)
         },
-        fetchImpl: outlineFetch,
+        fetchImpl: oauthFetch,
     })
 }
 
