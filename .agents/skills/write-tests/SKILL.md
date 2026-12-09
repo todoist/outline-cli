@@ -10,13 +10,13 @@ description: Writes or changes tests in this repository to its quality bar, with
 - Next to the code: `src/lib/refs.ts` → `src/lib/refs.test.ts`. A command group has its own test file (`src/commands/attachment.test.ts`, `src/commands/account.test.ts`), or its tests sit in the shared `src/commands/commands.test.ts`.
 - Vitest without globals: import `describe`, `it`, `expect` and `vi` from `vitest`. The config doesn't restore mocks, so each file does it in `afterEach` (`vi.restoreAllMocks()`, and `vi.clearAllMocks()` when module mocks hold calls between tests).
 - Command tests mock the API and the signed-in account at the top: `vi.mock('../lib/api.js', () => ({ apiRequest: vi.fn() }))` and `vi.mock('../lib/auth.js', () => mockOutlineAuthModule())`. Each test sets the API's answer, imports the command (`await import('./attachment.js')`), builds the program with `createTestProgram(registerXxxCommand)` and runs `program.parseAsync(['node', 'ol', ...])`. Capture output with `captureConsole()` or `captureStream()` and read it with `lines(spy)`. Read `src/commands/attachment.test.ts` for the shape.
-- `src/lib/api.test.ts` mocks `fetchWithRetry` and answers with `okResponse` and `errResponse`; the tests in `src/transport/` stub the global `fetch` (`vi.stubGlobal`) or run a local HTTP server.
+- `src/lib/api.test.ts` mocks `outlineFetch` and answers with `okResponse` and `errResponse`; `src/transport/outline-fetch.test.ts` runs a local HTTP server.
 - Auth tests use the accounts in `src/_fixtures/auth.ts` and a temporary folder named with `process.pid`, never the real config or keyring.
 - Agent tooling tests live in `.agents/scripts/` and run copies of the tools in throwaway repos (`.agents/scripts/lib/test-repo.ts`).
 
 ## Helpers
 
-From `src/_fixtures/`: `lines`, `linesText`, `mockProcessExit`, `mockOutlineAuthModule`, `okResponse`, `errResponse`, `captureProxyEnv`, `clearProxyEnv`, `restoreProxyEnv`, and the fixtures `STORED_ACCOUNT`, `STORED_ACCOUNT_BOB`, `AUTH_INFO` and `TWO_USER_CONFIG`. From `@todoist/cli-core/testing`: `createTestProgram`, `captureConsole`, `captureStream`, `mockStdin`, `describeEmptyMachineOutput`. Build records from these fixtures instead of by hand where they fit, and add a fixture when several tests need a new shape.
+From `src/_fixtures/`: `lines`, `linesText`, `mockProcessExit`, `mockOutlineAuthModule`, `okResponse`, `errResponse`, and the fixtures `STORED_ACCOUNT`, `STORED_ACCOUNT_BOB`, `AUTH_INFO` and `TWO_USER_CONFIG`. From `@todoist/cli-core/testing`: `createTestProgram`, `captureConsole`, `captureStream`, `mockStdin`, `describeEmptyMachineOutput`. Build records from these fixtures instead of by hand where they fit, and add a fixture when several tests need a new shape.
 
 ## The quality bar
 
