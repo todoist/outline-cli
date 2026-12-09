@@ -1,3 +1,9 @@
+## [3.3.0](https://github.com/todoist/outline-cli/compare/v3.2.2...v3.3.0) (2026-12-09)
+
+### Features
+
+* **api:** add raw api command for unmapped RPC endpoints ([#197](https://github.com/todoist/outline-cli/issues/197)) ([ffc3a74](https://github.com/todoist/outline-cli/commit/ffc3a74cb97a485b52eb40803f1fa05f3565666b)), closes [#205](https://github.com/todoist/outline-cli/issues/205)
+
 ## [3.2.2](https://github.com/todoist/outline-cli/compare/v3.2.1...v3.2.2) (2026-12-08)
 
 ### Bug Fixes
