@@ -65,6 +65,33 @@ describe('apiRequest', () => {
         expect(result.pagination).toEqual({ offset: 0, limit: 25 })
     })
 
+    it('returns no data for a 204 No Content success', async () => {
+        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
+        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+            new Response(null, { status: 204 }),
+        )
+
+        const { apiRequest } = await import('./api.js')
+        const result = await apiRequest(
+            'shares.info',
+            { documentId: 'abc' },
+            { allowNoContent: true },
+        )
+
+        expect(result).toEqual({ data: undefined })
+    })
+
+    it('fails on a 204 unless the caller allows no content', async () => {
+        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
+        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+            new Response(null, { status: 204 }),
+        )
+
+        const { apiRequest } = await import('./api.js')
+
+        await expect(apiRequest('documents.info', { id: 'abc' })).rejects.toThrow(SyntaxError)
+    })
+
     it('throws on non-ok response with API message', async () => {
         const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
         ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(

@@ -52,6 +52,7 @@ src/
 ├─ postinstall.ts         # Runs after npm install: refreshes installed skills, removes old skill folders
 ├─ commands/              # One file per command group, each exporting registerXxxCommand(program)
 │  ├─ search.ts, document.ts, collection.ts, attachment.ts
+│  ├─ api.ts              # `ol api <method>`: any Outline RPC method, for endpoints with no command
 │  ├─ auth.ts, account.ts, skill.ts
 │  ├─ changelog.ts, update/   # Thin wrappers over @todoist/cli-core/commands
 ├─ lib/                   # Shared helpers (catalogue below)

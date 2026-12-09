@@ -146,6 +146,13 @@ ol collection get <id>
 ol collection create --name "Engineering" --color "#4CAF50"
 ol collection update <id> --name "New Name"
 ol collection delete <id> --yes
+
+# Any other Outline API method (prints the response data as JSON)
+ol api users.list --data '{"limit": 10}'
+ol api shares.create --file share.json          # or --stdin
+ol api documents.export --data '{"id": "<id>"}' --raw  # a text result as plain text
+ol api shares.revoke --data '{"id": "<id>"}'      # delete, revoke, remove, suspend preview; --yes runs, --dry-run previews
+ol api documents.empty_trash --yes                     # so does emptying the trash
 ```
 
 ## Output modes
@@ -156,6 +163,8 @@ All commands support:
 - `--json`: pretty-printed JSON (essential fields)
 - `--json --full`: all fields
 - `--ndjson`: one JSON object per line (for piping)
+
+`ol api` always prints JSON, with every field: `--full` is accepted and changes nothing.
 
 ## Development
 

@@ -18,6 +18,7 @@ Use this skill when the user wants to interact with their Outline wiki/knowledge
 - `ol attachment upload <file> --doc <ref>` - Upload a file to a document
 - `ol attachment download <id>` - Download an attachment
 - `ol account` - List stored accounts; `ol account use <id|name>` sets the default
+- `ol api <method> --data '<json>'` - Call any Outline API method that has no command (users, shares, groups, events, ...)
 
 ## Output Formats
 
@@ -104,6 +105,20 @@ Deletes preview by default and run with `--yes`. `--dry-run` prints the standard
 An attachment is referenced by its ID or any link containing `/api/attachments.redirect?id=<id>`. Images are linked as `![alt](/api/attachments.redirect?id=<id>)`, other files as `[<name> <bytes>](/api/attachments.redirect?id=<id>)`; keep that form when writing it into a document yourself.
 `attachment list` reads those links from the document text, so a plain link whose text ends in a number (`[report 2024](…attachments.redirect?id=…)`) lists as name `report`, size 2024, and links to another Outline instance's attachments are listed but cannot be downloaded from this one.
 
+### Raw API calls
+```bash
+ol api users.list --data '{"limit": 10}'              # POST /api/users.list; prints the response data as JSON
+ol api auth.info                                      # No body flag: sends {}
+ol api shares.create --file ./share.json              # Body from a file
+echo '{"documentId": "<doc-id>"}' | ol api revisions.list --stdin   # Body from stdin
+ol api users.list --ndjson                            # One line per item of a list
+ol api documents.export --data '{"id": "<doc-id>"}' --raw  # A text result as plain text, not a JSON string
+ol api shares.revoke --data '{"id": "<id>"}'          # Preview only: methods that delete, revoke, remove or suspend need --yes
+ol api shares.revoke --data '{"id": "<id>"}' --yes    # Run it (--dry-run previews any method without calling it)
+ol api documents.empty_trash --yes                    # Emptying the trash needs --yes too
+```
+Use it for endpoints with no command; prefer the commands above when one exists (they resolve references and trim the output). The method is `<resource>.<method>` (`/api/users.list` works too), and parameters are Outline's (https://www.getoutline.com/developers), passed through unchanged: document and collection IDs must be IDs, not names. Output is the response's `data` only, always as JSON with every field (`--full` changes nothing), `null` when it has none; when the response's `total` shows more results, a hint on stderr gives the next `offset` to add to the body. A failed call errors with `API_REQUEST_FAILED` (JSON under `--json`); a bad method with `INVALID_API_METHOD`, a body that is empty or not a JSON object with `INVALID_JSON`, a `--file` that cannot be read with `FILE_NOT_FOUND` or `FILE_READ_FAILED`. A method that answers with something other than JSON (a file, a redirect) fails with `API_REQUEST_FAILED`. Under `--json`, `--ndjson` or `--raw` without `--yes` or `--dry-run`, a method that deletes or removes access fails with `CONFIRMATION_REQUIRED` before reading the body; `--confirm` is an alias of `--yes`. Confirm with the user before running one with `--yes`.
+
 ### Authentication
 ```bash
 ol auth login                          # OAuth login (opens browser); prompts for base URL + client ID if needed
@@ -182,6 +197,12 @@ done
 ```bash
 ol col list --json
 ol doc list --collection <id> --sort title --direction ASC
+```
+
+### Share a document publicly (no command for shares yet)
+```bash
+id=$(ol doc get <ref> --json | jq -r '.id')
+ol api shares.create --data "{\"documentId\": \"$id\", \"published\": true}" | jq -r '.url'
 ```
 
 ### Bulk export with ndjson

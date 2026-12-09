@@ -32,7 +32,10 @@ const API_SPINNER_CONFIG: Record<string, SpinnerOptions> = {
 export interface Pagination {
     offset: number
     limit: number
+    /** Outline sends `nextPath` on every page, the last one included. */
     nextPath?: string
+    /** The number of results across all pages, on endpoints that count them. */
+    total?: number
 }
 
 interface ApiResponse<T> {
@@ -55,6 +58,12 @@ export interface PaginatedResult<T> {
 export type ApiRequestOverrides = {
     token?: string
     baseUrl?: string
+    /**
+     * Accept a 204 No Content success as no data (`ol api`, where e.g.
+     * `shares.info` answers 204). Off by default: the typed commands expect a
+     * body, so their `data` is never `undefined`.
+     */
+    allowNoContent?: boolean
 }
 
 /**
@@ -148,7 +157,7 @@ async function rawApiRequest<T>(
     path: string,
     body: object = {},
     overrides: ApiRequestOverrides = {},
-): Promise<PaginatedResult<T>> {
+): Promise<PaginatedResult<T | undefined>> {
     const target = await resolveTarget(overrides)
 
     const res = await sendWithAuth(target, (token) =>
@@ -166,6 +175,9 @@ async function rawApiRequest<T>(
     )
 
     if (!res.ok) throw await toApiError(res)
+
+    // A success with no body: there is no data, and nothing to parse.
+    if (res.status === 204 && overrides.allowNoContent) return { data: undefined }
 
     const json = (await res.json()) as ApiResponse<T>
     return { data: json.data, pagination: json.pagination }
@@ -229,9 +241,19 @@ export async function authorizedFetch(
  */
 export async function apiRequest<T>(
     path: string,
+    body: object | undefined,
+    overrides: ApiRequestOverrides & { allowNoContent: true },
+): Promise<PaginatedResult<T | undefined>>
+export async function apiRequest<T>(
+    path: string,
+    body?: object,
+    overrides?: ApiRequestOverrides & { allowNoContent?: false },
+): Promise<PaginatedResult<T>>
+export async function apiRequest<T>(
+    path: string,
     body: object = {},
     overrides: ApiRequestOverrides = {},
-): Promise<PaginatedResult<T>> {
+): Promise<PaginatedResult<T | undefined>> {
     const spinnerConfig = API_SPINNER_CONFIG[path] ?? {
         text: 'Loading...',
         color: 'blue' as const,
