@@ -44,13 +44,14 @@ npm install           # install dependencies and the git hooks
 npm run build         # compile TypeScript to dist/
 npm run dev           # watch mode (rebuild on changes)
 npm run type-check    # type check src/ and the agent tooling (.agents/scripts)
-npm test              # run all tests
+npm test              # run the package's tests in src/ (publishing runs these)
+npm run test:agents   # run the agent tooling's tests in .agents/scripts/, for changes to agent tooling
 npx vitest run src/lib/output.test.ts  # run a single test file
 npm run lint:check    # lint src/ and the agent tooling with oxlint
 npm run lint:write    # lint with oxlint and auto-fix
 npm run format        # format with oxfmt
 npm run format:check  # check formatting without writing
-npm run verify        # every check CI runs (lint, format, types, build, tests, skill sync)
+npm run verify        # every check CI runs (lint, format, types, build, tests, agent tooling tests, skill sync)
 ```
 
 **Run the CLI directly** after a build, no linking needed: `node dist/index.js --help`, `node dist/index.js <command> ...`. `npm link` makes the `ol` binary available globally.
@@ -61,7 +62,7 @@ npm run verify        # every check CI runs (lint, format, types, build, tests, 
 - **References:** documents and collections are named by ID, URL, URL slug or name. Resolve them with `resolveDocumentRef` / `resolveDocumentId` and `resolveCollectionRef` / `resolveCollectionId` from `src/lib/refs.ts`; never parse ids by hand.
 - **Output:** commands print through `outputItem` and `outputList` from `src/lib/output.ts`, with a human formatter and an `essentialKeys` list: `--json` prints the essential fields, `--full` every field, `--ndjson` one record per line. In human output the name comes first and the id after it.
 - **Text input:** `document create` and `document update` take the body from `--text`, `--file <path>` or `--stdin`, one at a time, and read it before any API call. On `update` without `--title`, a leading `# Heading` in the text becomes the title.
-- **Deletes need `--confirm`:** without it, a delete fails with `CONFIRMATION_REQUIRED` before any API call.
+- **Deletes preview unless `--yes`:** give a delete command `addDeleteOptions` from `src/lib/delete-options.ts` (`--yes`, `--dry-run`, `--json`, and `--confirm` as a hidden alias of `--yes`), call cli-core's `requireConfirmation` before any API call, and `previewUnlessConfirmed` once the target is resolved. Under `--json` without `--yes` or `--dry-run` that throws `CONFIRMATION_REQUIRED`.
 - **Style:** oxlint (`.oxlintrc.json`) and oxfmt (`.oxfmtrc.json`): 4-space indentation, single quotes, no semicolons, 100-character lines, sorted imports. The pre-commit hook runs both on staged files, then the type check. TypeScript strict mode, target ES2022, NodeNext modules. Avoid `any` types and forced typecasts. Prefer `for` loops over `.forEach()`.
 
 ## Testing

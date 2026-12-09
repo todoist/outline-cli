@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { readPassedPatches } from './patches.ts'
@@ -190,6 +190,76 @@ describe('a code change', () => {
         await verify([pass('lint')])
         expect(existsSync(join(stateDir(repo.dir), 'logs/lint.log'))).toBe(true)
         expect(readVerified(repo.dir)?.fingerprint).toBe(codeFingerprint(snapshot(repo.dir)))
+    })
+})
+
+describe('a step that runs only when what it reads changed', () => {
+    // Fails if it runs, so a pass shows it was skipped.
+    const agentTests = (extra: Partial<Step> = {}): Step => ({
+        ...fail('tests:agents'),
+        onlyWhenChanged: ['.agents/', 'vitest.agents.config.ts'],
+        ...extra,
+    })
+
+    it('is skipped, and counts as passed, when nothing it reads changed', async () => {
+        repo.write('src/a.ts', 'export const a = 2\n')
+        const result = await verify([pass('lint'), agentTests()])
+        expect(result).toEqual({ ok: true, recorded: true })
+        expect(lines).toContain(
+            '- tests:agents skipped: nothing it reads changed since main; CI runs it on every pull request',
+        )
+        expect(lines.some((line) => line.startsWith('✗ tests:agents'))).toBe(false)
+    })
+
+    it('runs when a path it reads changed', async () => {
+        repo.write('src/a.ts', 'export const a = 2\n')
+        repo.write('vitest.agents.config.ts', 'export default {}\n')
+        const result = await verify([pass('lint'), agentTests()])
+        expect(result).toEqual({ ok: false, recorded: false })
+        expect(lines.some((line) => line.startsWith('✗ tests:agents (exit 3'))).toBe(true)
+    })
+
+    it('runs when a file under a folder it reads changed', async () => {
+        repo.write('.agents/scripts/lib/new.ts', 'export const n = 1\n')
+        await verify([agentTests()])
+        expect(lines.some((line) => line.startsWith('✗ tests:agents (exit 3'))).toBe(true)
+    })
+
+    it('still runs the steps after it once it is skipped', async () => {
+        repo.write('src/a.ts', 'export const a = 2\n')
+        const result = await verify([
+            agentTests(),
+            pass('after-agents', { after: 'tests:agents' }),
+            pass('waits-for-agents', { waitFor: ['tests:agents'] }),
+        ])
+        expect(result).toEqual({ ok: true, recorded: true })
+        expect(lines.some((line) => line.startsWith('✓ after-agents'))).toBe(true)
+        expect(lines.some((line) => line.startsWith('✓ waits-for-agents'))).toBe(true)
+    })
+
+    it.each([
+        ['a deleted file', () => rmSync(join(repo.dir, 'src/a.ts'))],
+        ['a deleted doc', () => rmSync(join(repo.dir, 'CHANGELOG.md'))],
+        [
+            'a renamed file',
+            () => renameSync(join(repo.dir, 'src/a.ts'), join(repo.dir, 'src/b.ts')),
+        ],
+    ])('runs for %s, since the agent docs may name it', async (_name, change) => {
+        change()
+        await verify([agentTests()])
+        expect(lines.some((line) => line.startsWith('✗ tests:agents (exit 3'))).toBe(true)
+    })
+
+    it('runs when nothing changed, as every step does then', async () => {
+        await verify([agentTests()])
+        expect(lines[0]).toBe('No changes since main; checking the tree anyway.')
+        expect(lines.some((line) => line.startsWith('✗ tests:agents (exit 3'))).toBe(true)
+    })
+
+    it('runs without a default branch to compare with', async () => {
+        repo.write('src/a.ts', 'export const a = 2\n')
+        await verify([agentTests()], { base: null })
+        expect(lines.some((line) => line.startsWith('✗ tests:agents (exit 3'))).toBe(true)
     })
 })
 

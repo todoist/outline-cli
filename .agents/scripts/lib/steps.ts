@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { readJson } from './state.ts'
+import { AGENT_DOCS, TEST_HELPER_PATHS } from './tree.ts'
 import type { Step } from './verify.ts'
 
 const bin = (tool: string) => `node_modules/.bin/${tool}`
@@ -16,9 +17,44 @@ export const VERIFY_STEPS: Step[] = [
     { name: 'types', command: bin('tsc'), args: ['--noEmit'] },
     { name: 'types:tools', command: bin('tsc'), args: ['--noEmit', '-p', '.agents/scripts'] },
     { name: 'build', command: bin('tsc'), args: [], env: CI_ENV },
-    // As in test.yml, the tests start once the build has finished writing dist/:
-    // .agents/scripts/package-contents.test.ts packs it.
+    // As in test.yml, the tests start once the build has finished writing dist/.
     { name: 'tests', command: bin('vitest'), args: ['run'], env: CI_ENV, waitFor: ['build'] },
+    // The agent tooling's tests, which need dist/ too: .agents/scripts/package-contents.test.ts
+    // packs it. They start after the package tests, as in test.yml: two vitest runs at once slow
+    // each other into timeouts. They run only when the tooling, or a file they read, changed since
+    // the base, or a file was deleted or renamed.
+    {
+        name: 'tests:agents',
+        command: bin('vitest'),
+        args: ['run', '--config', 'vitest.agents.config.ts'],
+        env: CI_ENV,
+        waitFor: ['build', 'tests'],
+        onlyWhenChanged: [
+            '.agents/',
+            'vitest.agents.config.ts',
+            // steps.test.ts compares verify with these and the package.json scripts;
+            // package-contents.test.ts packs the package as package.json describes it.
+            'package.json',
+            '.github/workflows/',
+            // The tools the tests run (vitest, tsc, oxfmt, lefthook) and cli-core's test helpers.
+            'package-lock.json',
+            // The hook wiring and its configs, which the tests run or copy.
+            'lefthook.yml',
+            '.claude/',
+            '.codex/',
+            '.cursor/',
+            '.pi/',
+            // instructions.test.ts checks what the agent docs name, and the test helpers the
+            // write-tests skill names.
+            ...AGENT_DOCS,
+            ...TEST_HELPER_PATHS,
+            // tree.test.ts formats with this config; the tooling's tsconfig extends the root one.
+            '.oxfmtrc.json',
+            'tsconfig.json',
+            // Decides which files instructions.test.ts sees as part of the checkout.
+            '.gitignore',
+        ],
+    },
     {
         name: 'skill-sync',
         command: 'node',
@@ -40,6 +76,7 @@ export const CI_EQUIVALENTS: { run: string; steps: string[]; why?: string }[] = 
     { run: 'npm run format:check', steps: ['format'] },
     { run: 'npm run build', steps: ['build'] },
     { run: 'npm test', steps: ['tests'] },
+    { run: 'npm run test:agents', steps: ['tests:agents'] },
     { run: 'npm run check:skill-sync', steps: ['skill-sync'] },
 ]
 

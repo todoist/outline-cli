@@ -73,6 +73,7 @@ Each file in `src/commands/` exports a `registerXxxCommand(program)` that builds
 - **output.ts:** `outputItem()` and `outputList()` for human, `--json` (essential keys, or all with `--full`) and `--ndjson` output; `formatError()` / `formatErrorJson()`.
 - **errors.ts:** `CliError` and the `ErrorCode` type, over cli-core's error class (`BaseCliError`).
 - **refs.ts:** resolves documents and collections from an ID, URL, slug or name.
+- **delete-options.ts:** `addDeleteOptions()` (`--yes`, `--dry-run`, `--json`, hidden `--confirm`), `toConfirmationOptions()` for cli-core's `requireConfirmation` / `previewUnlessConfirmed`, and `printDeleted()`.
 - **attachments.ts:** upload, download and the parsing of attachment links in document text.
 - **global-args.ts:** `--json`, `--ndjson`, `--accessible` (`OL_ACCESSIBLE`), `--no-spinner` (`OL_SPINNER`) and the root `--user` flag, read before Commander parses.
 - **spinner.ts:** `withSpinner()` from cli-core; off when not a TTY, in JSON output, in CI and with `--no-spinner`.
@@ -80,10 +81,10 @@ Each file in `src/commands/` exports a `registerXxxCommand(program)` that builds
 
 ## Testing
 
-- **Runner:** vitest. `npm test` (one-shot), `npm run test:watch`. It also runs the agent tooling's tests in `.agents/scripts/`.
+- **Runner:** vitest. `npm test` (one-shot) and `npm run test:watch` run the tests in `src/`, which publishing runs too. The agent tooling's tests in `.agents/scripts/` run separately, with `npm run test:agents` (`vitest.agents.config.ts`).
 - **Location:** colocated `*.test.ts` next to the module under test; shared fixtures in `src/_fixtures/auth.ts`, `src/_fixtures/testing.ts` and `src/_fixtures/proxy-env.ts`.
 - **Mocks:** `vi.mock` of `src/lib/api.ts` (`apiRequest`) and `src/lib/auth.ts` (`mockOutlineAuthModule()`), and a stubbed global `fetch` for the API and transport layers. `@todoist/cli-core/testing` provides `createTestProgram`, `captureConsole`, `captureStream` and `mockStdin`.
-- **Config:** `vitest.config.ts` inlines `@todoist/cli-core` so module mocks reach its imports.
+- **Config:** `vitest.config.ts` inlines `@todoist/cli-core` so module mocks reach its imports. `vitest.agents.config.ts` runs only `.agents/scripts/`.
 
 ## Build & tooling
 

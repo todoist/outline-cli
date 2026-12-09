@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util'
 import { captureConsole, createTestProgram } from '@todoist/cli-core/testing'
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { lines, mockOutlineAuthModule } from '../_fixtures/testing.js'
@@ -170,21 +171,68 @@ describe('attachment commands', () => {
         expect(lines(log).join('\n')).toContain('No attachments found.')
     })
 
-    it('delete requires --confirm', async () => {
+    it('delete without --yes previews the attachment and sends nothing', async () => {
         const { apiRequest } = await mocks()
-        await expect(run('attachment', 'delete', ID)).rejects.toThrow(
-            'Delete operation requires confirmation.',
-        )
+
+        await run('attachment', 'delete', ID)
+
         expect(apiRequest).not.toHaveBeenCalled()
+        expect(lines(log)).toEqual([
+            `Would delete attachment: ${ID}`,
+            'Links to it in documents remain.',
+            'Use --yes to confirm.',
+        ])
     })
 
-    it('delete accepts a link and deletes by ID', async () => {
+    it('delete accepts a link and deletes by ID with --yes', async () => {
         const { apiRequest } = await mocks()
         apiRequest.mockResolvedValue({ data: undefined })
 
-        await run('attachment', 'delete', `/api/attachments.redirect?id=${ID}`, '--confirm')
+        await run('attachment', 'delete', `/api/attachments.redirect?id=${ID}`, '--yes')
 
         expect(apiRequest).toHaveBeenCalledWith('attachments.delete', { id: ID })
         expect(lines(log)[0]).toBe('Deleted.')
+    })
+
+    it('delete still accepts --confirm in place of --yes', async () => {
+        const { apiRequest } = await mocks()
+        apiRequest.mockResolvedValue({ data: undefined })
+
+        await run('attachment', 'delete', ID, '--confirm')
+
+        expect(apiRequest).toHaveBeenCalledWith('attachments.delete', { id: ID })
+    })
+
+    it('delete under --json without --yes throws CONFIRMATION_REQUIRED with the note as a hint', async () => {
+        const { apiRequest } = await mocks()
+
+        await expect(run('attachment', 'delete', ID, '--json')).rejects.toMatchObject({
+            code: 'CONFIRMATION_REQUIRED',
+            message: 'Pass --yes to execute ol attachment delete, or --dry-run to preview it.',
+            hints: ['Links to it in documents remain.'],
+        })
+        expect(apiRequest).not.toHaveBeenCalled()
+    })
+
+    it('delete with --dry-run prints the dry-run preview', async () => {
+        const { apiRequest } = await mocks()
+
+        await run('attachment', 'delete', ID, '--dry-run')
+
+        expect(apiRequest).not.toHaveBeenCalled()
+        expect(lines(log).map((line) => stripVTControlCharacters(line))).toEqual([
+            '[dry-run] Would delete attachment:',
+            `  ID: ${ID}`,
+            'Run without --dry-run to execute.',
+        ])
+    })
+
+    it('delete with --yes --json prints the deleted id as JSON', async () => {
+        const { apiRequest } = await mocks()
+        apiRequest.mockResolvedValue({ data: undefined })
+
+        await run('attachment', 'delete', ID, '--yes', '--json')
+
+        expect(JSON.parse(lines(log).join('\n'))).toEqual({ id: ID, deleted: true })
     })
 })

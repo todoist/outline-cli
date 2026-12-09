@@ -1,3 +1,4 @@
+import { previewUnlessConfirmed, requireConfirmation } from '@todoist/cli-core'
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import { apiRequest } from '../lib/api.js'
@@ -11,7 +12,12 @@ import {
     parseAttachmentId,
     uploadAttachment,
 } from '../lib/attachments.js'
-import { CliError } from '../lib/errors.js'
+import {
+    addDeleteOptions,
+    type DeleteOptions,
+    printDeleted,
+    toConfirmationOptions,
+} from '../lib/delete-options.js'
 import { getOutputOptions, outputItem, outputList } from '../lib/output.js'
 import { resolveDocumentRef } from '../lib/refs.js'
 import { withSpinner } from '../lib/spinner.js'
@@ -157,19 +163,30 @@ export function registerAttachmentCommand(program: Command): void {
             )
         })
 
-    att.command('delete <ref>')
-        .description('Delete an attachment by ID or link (links to it in documents remain)')
-        .option('--confirm', 'Skip confirmation')
-        .action(async (ref: string, opts) => {
-            if (!opts.confirm) {
-                throw new CliError(
-                    'CONFIRMATION_REQUIRED',
-                    'Delete operation requires confirmation.',
-                    ['Use --confirm flag to proceed with deletion'],
-                )
-            }
-            const id = parseAttachmentId(ref)
-            await apiRequest('attachments.delete', { id })
-            console.log('Deleted.')
-        })
+    addDeleteOptions(
+        att
+            .command('delete <ref>')
+            .description('Delete an attachment by ID or link (links to it in documents remain)'),
+    ).action(async (ref: string, opts: DeleteOptions) => {
+        const command = 'ol attachment delete'
+        const notes = ['Links to it in documents remain.']
+        const confirmation = toConfirmationOptions(opts)
+        requireConfirmation(confirmation, { command, hints: notes })
+
+        const id = parseAttachmentId(ref)
+        if (
+            previewUnlessConfirmed(confirmation, {
+                command,
+                action: 'delete attachment',
+                summary: `Would delete attachment: ${id}`,
+                notes,
+                details: { ID: id },
+            })
+        ) {
+            return
+        }
+
+        await apiRequest('attachments.delete', { id })
+        printDeleted(id, opts)
+    })
 }

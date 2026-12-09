@@ -71,7 +71,8 @@ ol doc move <id> --collection <target-id>           # Move to collection root
 ol doc move <id> --parent <ref>                    # Nest under parent (collection inferred)
 ol doc archive <id>
 ol doc unarchive <id>
-ol doc delete <id> --confirm
+ol doc delete <id>                        # Preview only: names the doc, deletes nothing
+ol doc delete <id> --yes                  # Delete (--dry-run previews; --json prints {id, deleted})
 ol doc restore <id>                       # Restore from trash (ID or URL; trashed docs aren't found by title)
 ol doc restore <id> --collection <ref>    # Restore into another collection (required if the original is gone)
 ```
@@ -83,7 +84,7 @@ ol col get <id>
 ol col create --name "Name" --description "Desc" --color "#hex"
 ol col create --name "Private" --private
 ol col update <id> --name "New Name"
-ol col delete <id> --confirm
+ol col delete <id> --yes                  # Without --yes: preview only
 ```
 
 ### Attachments (alias: attach)
@@ -98,8 +99,9 @@ ol attachment download <id|link>                       # Save under the original
 ol attachment download <id|link> --output ./files/     # Into a folder (created when the path ends in /), or --output <path>
 ol attachment download <id|link> --output -            # Write the file to stdout
 ol attachment download <id|link> --force               # Overwrite an existing file (refused otherwise)
-ol attachment delete <id|link> --confirm               # Delete the file; links to it in documents stay
+ol attachment delete <id|link> --yes                   # Delete the file; links to it in documents stay
 ```
+Deletes preview by default and run with `--yes`. `--dry-run` prints the standard `[dry-run] Would delete …` preview, or under `--json` a `{ status: "preview", command, messages }` object; with `--yes --json` a delete prints `{ id, deleted: true }`. Under `--json` without `--yes` or `--dry-run` a delete fails with `CONFIRMATION_REQUIRED` before any API call, so a script never reads the preview as the result. `--confirm` still works as an alias of `--yes`. Confirm with the user before running a delete with `--yes`.
 An attachment is referenced by its ID or any link containing `/api/attachments.redirect?id=<id>`. Images are linked as `![alt](/api/attachments.redirect?id=<id>)`, other files as `[<name> <bytes>](/api/attachments.redirect?id=<id>)`; keep that form when writing it into a document yourself.
 `attachment list` reads those links from the document text, so a plain link whose text ends in a number (`[report 2024](…attachments.redirect?id=…)`) lists as name `report`, size 2024, and links to another Outline instance's attachments are listed but cannot be downloaded from this one.
 

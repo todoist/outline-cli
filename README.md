@@ -127,7 +127,7 @@ cat notes.md | ol document update <urlId> --stdin # reads markdown from stdin
 ol document update <urlId> --publish # publishes a draft
 ol document update <urlId> --publish --collection <id> # publishes a draft that has no collection
 ol document update <urlId> --file updated.md --if-updated-at <updatedAt> # fails if saved since then
-ol document delete <urlId> --confirm
+ol document delete <urlId>           # previews; --yes deletes, --dry-run previews
 ol document restore <urlId>          # restores from trash
 ol document move <urlId> --collection <target-id>
 ol document archive <urlId>
@@ -138,14 +138,14 @@ ol attachment upload ./plan.pdf --doc <ref>           # prints the markdown link
 ol attachment upload ./plan.pdf --doc <ref> --append  # also appends that link to the document
 ol attachment list --doc <ref>                        # attachments and images linked in a document
 ol attachment download <id|link>                      # saves under the original name; --output <path|dir|->, --force
-ol attachment delete <id|link> --confirm
+ol attachment delete <id|link> --yes
 
 # Collections (alias: ol col)
 ol collection list
 ol collection get <id>
 ol collection create --name "Engineering" --color "#4CAF50"
 ol collection update <id> --name "New Name"
-ol collection delete <id> --confirm
+ol collection delete <id> --yes
 
 # Any other Outline API method (prints the response data as JSON)
 ol api users.list --data '{"limit": 10}'

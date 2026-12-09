@@ -1,3 +1,28 @@
+## [3.2.2](https://github.com/todoist/outline-cli/compare/v3.2.1...v3.2.2) (2026-12-08)
+
+### Bug Fixes
+
+* **deps:** update dependency marked to v18.4.0 ([#210](https://github.com/todoist/outline-cli/issues/210)) ([7e187d9](https://github.com/todoist/outline-cli/commit/7e187d96a5f9e3ac8e155d14999432f8ac4ffa4e))
+* **deps:** update dependency undici to v7.30.3 ([#211](https://github.com/todoist/outline-cli/issues/211)) ([c683909](https://github.com/todoist/outline-cli/commit/c6839095663e3fdd5c270e06e06dbc97661f2d70))
+
+## [3.2.1](https://github.com/todoist/outline-cli/compare/v3.2.0...v3.2.1) (2026-12-03)
+
+### Bug Fixes
+
+* stop publishing from running the agent tooling tests ([#207](https://github.com/todoist/outline-cli/issues/207)) ([4dbabf3](https://github.com/todoist/outline-cli/commit/4dbabf3113eb5d626ddddb07d22cfd7f97cc5e3f))
+
+## [3.2.0](https://github.com/todoist/outline-cli/compare/v3.1.8...v3.2.0) (2026-12-03)
+
+### Features
+
+* add --yes and --dry-run to deletes, from cli-core's confirmation flow ([#205](https://github.com/todoist/outline-cli/issues/205)) ([5215467](https://github.com/todoist/outline-cli/commit/521546758cb90e04089d9b1a381c42ea0b6c5562))
+
+## [3.1.8](https://github.com/todoist/outline-cli/compare/v3.1.7...v3.1.8) (2026-11-30)
+
+### Bug Fixes
+
+* **deps:** update dependency marked to v18.3.0 ([#200](https://github.com/todoist/outline-cli/issues/200)) ([ede0db8](https://github.com/todoist/outline-cli/commit/ede0db803a87d27e95829aaca8a4f4df11dd8e45))
+
 ## [3.1.7](https://github.com/todoist/outline-cli/compare/v3.1.6...v3.1.7) (2026-11-26)
 
 ### Bug Fixes

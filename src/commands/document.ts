@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs'
-import { readStdin } from '@todoist/cli-core'
+import { previewUnlessConfirmed, readStdin, requireConfirmation } from '@todoist/cli-core'
 import chalk from 'chalk'
 import type { Command } from 'commander'
 import open from 'open'
 import { apiRequest } from '../lib/api.js'
 import { getBaseUrl } from '../lib/auth.js'
+import {
+    addDeleteOptions,
+    type DeleteOptions,
+    printDeleted,
+    toConfirmationOptions,
+} from '../lib/delete-options.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { formatError, getOutputOptions, outputItem, outputList } from '../lib/output.js'
 import { resolveCollectionId, resolveDocumentId, resolveDocumentRef } from '../lib/refs.js'
@@ -283,24 +289,32 @@ export function registerDocumentCommand(program: Command): void {
             }
         })
 
-    doc.command('delete <id>')
-        .description('Delete a document')
-        .option('--confirm', 'Skip confirmation')
-        .action(async (id: string, opts) => {
-            if (!opts.confirm) {
-                console.error(
-                    formatError(
-                        'CONFIRMATION_REQUIRED',
-                        'Delete operation requires confirmation.',
-                        ['Use --confirm flag to proceed with deletion'],
-                    ),
-                )
-                process.exit(1)
+    addDeleteOptions(doc.command('delete <id>').description('Delete a document')).action(
+        async (id: string, opts: DeleteOptions) => {
+            const command = 'ol document delete'
+            const confirmation = toConfirmationOptions(opts)
+            requireConfirmation(confirmation, { command })
+
+            const document = await resolveDocumentRef(id)
+            if (
+                previewUnlessConfirmed(confirmation, {
+                    command,
+                    action: 'delete document',
+                    summary: `Would delete document: ${document.title} (${document.urlId})`,
+                    details: {
+                        Document: document.title,
+                        ID: document.id,
+                        'URL ID': document.urlId,
+                    },
+                })
+            ) {
+                return
             }
-            const resolvedId = await resolveDocumentId(id)
-            await apiRequest('documents.delete', { id: resolvedId })
-            console.log('Deleted.')
-        })
+
+            await apiRequest('documents.delete', { id: document.id })
+            printDeleted(document.id, opts)
+        },
+    )
 
     doc.command('move <id>')
         .description('Move a document to another collection or under a parent')
