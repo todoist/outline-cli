@@ -26,7 +26,7 @@ Write the expected value out as literals (a lookup table or `it.each` rows are f
 
 ## 4. Mock only real boundaries
 
-The real boundary here is the Outline API. Command tests mock `apiRequest` (`vi.mock('../lib/api.js', ...)`) and the signed-in account (`mockOutlineAuthModule()` for `src/lib/auth.ts`); `src/lib/api.test.ts` mocks `fetchWithRetry`; the tests in `src/transport/` stub the global `fetch` or `undici`. Also boundaries: the config file (`src/lib/config.ts`), cli-core's keyring store (`@todoist/cli-core/auth`), prompts (`node:readline/promises`), `process.stdin` through `mockStdin()`, the spinner (`src/lib/spinner.ts`), the file and network work of `uploadAttachment` and `downloadAttachment` in `src/lib/attachments.ts`, and the clock (`vi.useFakeTimers`, `src/transport/fetch-with-retry.test.ts:122`).
+The real boundary here is the Outline API. Command tests mock `apiRequest` (`vi.mock('../lib/api.js', ...)`) and the signed-in account (`mockOutlineAuthModule()` for `src/lib/auth.ts`); `src/lib/api.test.ts` mocks `outlineFetch`; `src/transport/outline-fetch.test.ts` runs a local HTTP server. Also boundaries: the config file (`src/lib/config.ts`), cli-core's keyring store (`@todoist/cli-core/auth`), prompts (`node:readline/promises`), `process.stdin` through `mockStdin()`, the spinner (`src/lib/spinner.ts`), the file and network work of `uploadAttachment` and `downloadAttachment` in `src/lib/attachments.ts`, and the clock (`vi.useFakeTimers`, `src/lib/migrate-auth.test.ts:82`).
 
 | Flag                                                                                                      | Fine                                                                                                                                                               |
 | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -41,7 +41,7 @@ None exist today. `.only` fails in CI (`CI=true`, which `npm run verify` sets to
 
 ## 6. No fixed sleeps
 
-None exist today. Use fake timers (`vi.useFakeTimers`, `src/transport/fetch-with-retry.test.ts:122`) or wait on the event, as the transport tests do for their local server. Fine: a short real wait that proves something did **not** happen.
+None exist today. Use fake timers (`vi.useFakeTimers`, `src/lib/migrate-auth.test.ts:82`) or wait on the event, as the transport test does for its local server. Fine: a short real wait that proves something did **not** happen.
 
 ## 7. No snapshots
 
