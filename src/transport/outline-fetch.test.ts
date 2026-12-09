@@ -1,18 +1,21 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { gzipSync } from 'node:zlib'
-import { getDefaultFetch } from '@todoist/sdk-core'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { outlineFetch } from './outline-fetch.js'
-
-vi.mock('@todoist/sdk-core', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('@todoist/sdk-core')>()
-    return { ...actual, getDefaultFetch: vi.fn(actual.getDefaultFetch) }
-})
 
 let server: Server | undefined
 
+// These tests talk to a server on 127.0.0.1. `outlineFetch` honours the proxy
+// variables, so a proxy set in the environment would take the requests.
+beforeEach(() => {
+    for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
+        vi.stubEnv(name, '')
+    }
+})
+
 afterEach(async () => {
+    vi.unstubAllEnvs()
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()))
     server = undefined
 })
@@ -39,11 +42,19 @@ describe('outlineFetch', () => {
         expect(await response.json()).toEqual({ data: { method: 'POST' } })
     })
 
-    it('closes idle connections after 1ms, so the CLI exits once its last request is done', async () => {
-        const url = await serve((_req, res) => res.end('ok'))
+    // undici keeps an idle connection open for 4s by default, which would hold
+    // the process open that long after its last request.
+    it('closes the connection once the response is read, so the CLI can exit', async () => {
+        let closed = false
+        const url = await serve((req, res) => {
+            req.socket.once('close', () => {
+                closed = true
+            })
+            res.end('ok')
+        })
 
         await (await outlineFetch(url)).text()
 
-        expect(getDefaultFetch).toHaveBeenCalledWith({ keepAliveTimeout: 1 })
+        await vi.waitFor(() => expect(closed).toBe(true), { timeout: 1000, interval: 10 })
     })
 })
