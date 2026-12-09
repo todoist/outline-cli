@@ -4,6 +4,7 @@ import {
     createApiClient,
     type FetchResponse,
     type MultipartBody,
+    withRetry,
 } from '@todoist/sdk-core'
 import { outlineFetch } from '../transport/outline-fetch.js'
 import { TOKEN_ENV_VAR } from './auth-constants.js'
@@ -287,7 +288,10 @@ export async function putUpload(
     url: string,
     init: { headers: Record<string, string>; body: Blob },
 ): Promise<void> {
-    const response = await outlineFetch(url, { method: 'PUT', ...init })
+    // `withRetry` never sends a PUT twice, but turns one that got no response
+    // into sdk-core's `NetworkError`, which names the cause, as `postUpload`'s
+    // client does.
+    const response = await withRetry(outlineFetch)(url, { method: 'PUT', ...init })
     if (response.ok) return
     let body = ''
     try {

@@ -515,4 +515,21 @@ describe('uploads', () => {
             putUpload('https://bucket.s3.amazonaws.com/x', { headers: {}, body: new Blob(['x']) }),
         ).rejects.toThrow('Storage error: 403 Forbidden (Access Denied)')
     })
+
+    it('putUpload sends once when storage cannot be reached, naming the cause', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockRejectedValue(
+            new TypeError('fetch failed', {
+                cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:443'), {
+                    code: 'ECONNREFUSED',
+                }),
+            }),
+        )
+
+        const { putUpload } = await import('./api.js')
+        await expect(
+            putUpload('https://bucket.s3.amazonaws.com/x', { headers: {}, body: new Blob(['x']) }),
+        ).rejects.toThrow(/fetch failed \(ECONNREFUSED/)
+        expect(outlineFetch).toHaveBeenCalledTimes(1)
+    })
 })
