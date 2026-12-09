@@ -147,6 +147,44 @@ describe('apiRequest', () => {
         expect(retryHeaders.Authorization).toBe('Bearer rotated-token')
     })
 
+    it('surfaces the re-login hint when a 401 finds no refresh token', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValue(errResponse(401, 'Unauthorized'))
+        const { NoTokenError } = await vi.importActual<typeof import('./auth.js')>('./auth.js')
+        authMocks.reactiveRefresh.mockRejectedValueOnce(new NoTokenError())
+
+        const { apiRequest } = await import('./api.js')
+        await expect(apiRequest('documents.list')).rejects.toMatchObject({ code: 'NO_TOKEN' })
+        expect(outlineFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh a token from OUTLINE_API_TOKEN that gets a 401', async () => {
+        vi.stubEnv('OUTLINE_API_TOKEN', 'env-token')
+        authMocks.getApiToken.mockResolvedValue('env-token')
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValue(
+            errResponse(401, 'Unauthorized', { message: 'Authorization error' }),
+        )
+
+        const { apiRequest } = await import('./api.js')
+        await expect(apiRequest('documents.list')).rejects.toThrow('API error: Authorization error')
+        expect(outlineFetch).toHaveBeenCalledTimes(1)
+        expect(authMocks.reactiveRefresh).not.toHaveBeenCalled()
+    })
+
+    it('keeps a sub-path in the base URL', async () => {
+        authMocks.getRequestContext.mockResolvedValue({ baseUrl: 'https://example.com/wiki' })
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValue(okResponse({ data: {} }))
+
+        const { apiRequest } = await import('./api.js')
+        await apiRequest('documents.info', { id: 'abc' })
+
+        expect(vi.mocked(outlineFetch).mock.calls[0][0]).toBe(
+            'https://example.com/wiki/api/documents.info',
+        )
+    })
+
     it('proactively refreshes a managed token and uses the rotated token (no extra store read)', async () => {
         const { outlineFetch } = await import('../transport/outline-fetch.js')
         const f = outlineFetch as ReturnType<typeof vi.fn>

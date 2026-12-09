@@ -117,20 +117,28 @@ async function resolveTarget(overrides: ApiRequestOverrides): Promise<Authorized
 }
 
 /**
- * Send a request with the target's token. Reactive path: a 401 on a managed
- * token triggers a forced rotation and a single retry. `reactiveRefresh`
- * throws `NoTokenError` when the refresh token is gone, so an unrecoverable
- * 401 surfaces the re-login hint.
+ * The token to send again with after the instance answers 401, or `undefined`
+ * to give up. Only a managed token is rotated, with a forced refresh.
+ * `reactiveRefresh` throws `NoTokenError` when the refresh token is gone, so an
+ * unrecoverable 401 surfaces the re-login hint.
+ */
+async function rotatedToken(target: AuthorizedTarget): Promise<string | undefined> {
+    if (!target.managed || !(await reactiveRefresh(target.handshake))) return undefined
+    return getApiToken()
+}
+
+/**
+ * Send a request with the target's token, and once more with a rotated token
+ * if the instance answers 401.
  */
 async function sendWithAuth(
     target: AuthorizedTarget,
     send: (token: string) => Promise<FetchResponse>,
 ): Promise<FetchResponse> {
-    let res = await send(target.token)
-    if (res.status === 401 && target.managed && (await reactiveRefresh(target.handshake))) {
-        res = await send(await getApiToken())
-    }
-    return res
+    const res = await send(target.token)
+    if (res.status !== 401) return res
+    const rotated = await rotatedToken(target)
+    return rotated === undefined ? res : send(rotated)
 }
 
 /**
@@ -185,13 +193,10 @@ async function rawApiRequest<T>(
         fetch: outlineFetch,
         timeout: API_TIMEOUT_MS,
         createError: toCliApiError,
-        // Reactive path: a 401 on a managed token triggers a forced rotation
-        // and a single retry with the rotated token. `reactiveRefresh` throws
-        // `NoTokenError` when the refresh token is gone, so an unrecoverable
-        // 401 surfaces the re-login hint.
         onUnauthorized: async () => {
-            if (!target.managed || !(await reactiveRefresh(target.handshake))) return false
-            token = await getApiToken()
+            const rotated = await rotatedToken(target)
+            if (rotated === undefined) return false
+            token = rotated
             return true
         },
     })
