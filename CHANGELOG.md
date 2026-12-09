@@ -1,3 +1,9 @@
+## [3.3.1](https://github.com/todoist/outline-cli/compare/v3.3.0...v3.3.1) (2026-12-09)
+
+### Bug Fixes
+
+* **deps:** update dependency undici to v7.30.5 ([#219](https://github.com/todoist/outline-cli/issues/219)) ([9444102](https://github.com/todoist/outline-cli/commit/944410227b7ae89cc4723fa090413f1c789f1ca3))
+
 ## [3.3.0](https://github.com/todoist/outline-cli/compare/v3.2.2...v3.3.0) (2026-12-09)
 
 ### Features
