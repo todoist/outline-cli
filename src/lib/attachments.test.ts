@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMocks = vi.hoisted(() => ({
     apiRequest: vi.fn(),
+    authorizedDownload: vi.fn(),
     authorizedFetch: vi.fn(),
     toApiError: vi.fn(async (res: Response) => new Error(`API error: ${res.status}`)),
 }))
@@ -352,8 +353,7 @@ describe('downloadAttachment', () => {
     beforeEach(async () => {
         dir = await mkdtemp(join(tmpdir(), `ol-download-${process.pid}-`))
         process.chdir(dir)
-        apiMocks.authorizedFetch.mockReset()
-        apiMocks.toApiError.mockClear()
+        apiMocks.authorizedDownload.mockReset()
     })
 
     afterEach(async () => {
@@ -361,42 +361,37 @@ describe('downloadAttachment', () => {
         await rm(dir, { recursive: true, force: true })
     })
 
-    function redirectThenFile(content: string, disposition = 'attachment; filename="a.txt"') {
-        apiMocks.authorizedFetch
-            .mockResolvedValueOnce({
-                response: new Response(null, {
-                    status: 302,
-                    headers: { location: '/api/files.get?sig=signed' },
-                }),
-                url: `${BASE}/api/attachments.redirect?id=${ID}`,
-                onInstance: true,
-            })
-            .mockResolvedValueOnce({
-                response: new Response(content, {
-                    headers: { 'content-disposition': disposition },
-                }),
-                url: `${BASE}/api/x`,
-                onInstance: true,
-            })
+    function serveFile(content: string, disposition = 'attachment; filename="a.txt"') {
+        apiMocks.authorizedDownload.mockResolvedValueOnce({
+            response: new Response(content, { headers: { 'content-disposition': disposition } }),
+            url: `${BASE}/api/files.get?sig=signed`,
+        })
     }
 
-    it('follows the redirect by hand and saves under the server file name', async () => {
-        redirectThenFile('content')
+    function failingStream(enqueued?: string) {
+        return new ReadableStream({
+            start(controller) {
+                if (enqueued) controller.enqueue(new TextEncoder().encode(enqueued))
+                controller.error(new Error('connection reset'))
+            },
+        })
+    }
+
+    it('downloads through attachments.redirect and saves under the server file name', async () => {
+        serveFile('content')
 
         const { downloadAttachment } = await import('./attachments.js')
         const result = await downloadAttachment(`/api/attachments.redirect?id=${ID}`)
 
-        expect(apiMocks.authorizedFetch.mock.calls[0]).toEqual([
+        expect(apiMocks.authorizedDownload).toHaveBeenCalledWith(
             `/api/attachments.redirect?id=${ID}`,
-            { method: 'GET', redirect: 'manual' },
-        ])
-        expect(apiMocks.authorizedFetch.mock.calls[1][0]).toBe(`${BASE}/api/files.get?sig=signed`)
+        )
         expect(result).toEqual({ id: ID, name: 'a.txt', path: 'a.txt', size: 7 })
         expect(await readFile(join(dir, 'a.txt'), 'utf-8')).toBe('content')
     })
 
     it('writes into an existing directory passed as --output', async () => {
-        redirectThenFile('content')
+        serveFile('content')
         const { downloadAttachment } = await import('./attachments.js')
         const result = await downloadAttachment(ID, { output: dir })
         expect(result.path).toBe(join(dir, 'a.txt'))
@@ -404,29 +399,23 @@ describe('downloadAttachment', () => {
 
     it('refuses to overwrite unless forced, and keeps the existing file', async () => {
         await writeFile(join(dir, 'a.txt'), 'original')
-        redirectThenFile('new')
+        serveFile('new')
         const { downloadAttachment } = await import('./attachments.js')
         await expect(downloadAttachment(ID)).rejects.toThrow('File already exists: a.txt')
         expect(await readFile(join(dir, 'a.txt'), 'utf-8')).toBe('original')
 
-        redirectThenFile('new')
+        serveFile('new')
         await downloadAttachment(ID, { force: true })
         expect(await readFile(join(dir, 'a.txt'), 'utf-8')).toBe('new')
     })
 
     it('keeps an existing file when the response stream fails before the file opens', async () => {
         await writeFile(join(dir, 'a.txt'), 'original')
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(
-                new ReadableStream({
-                    start(controller) {
-                        controller.error(new Error('connection reset'))
-                    },
-                }),
-                { headers: { 'content-disposition': 'attachment; filename="a.txt"' } },
-            ),
+        apiMocks.authorizedDownload.mockResolvedValueOnce({
+            response: new Response(failingStream(), {
+                headers: { 'content-disposition': 'attachment; filename="a.txt"' },
+            }),
             url: `${BASE}/api/x`,
-            onInstance: true,
         })
         const { downloadAttachment } = await import('./attachments.js')
         await expect(downloadAttachment(ID)).rejects.toThrow()
@@ -434,18 +423,11 @@ describe('downloadAttachment', () => {
     })
 
     it('removes the partial new file when the response stream fails', async () => {
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(
-                new ReadableStream({
-                    start(controller) {
-                        controller.enqueue(new TextEncoder().encode('part'))
-                        controller.error(new Error('connection reset'))
-                    },
-                }),
-                { headers: { 'content-disposition': 'attachment; filename="b.txt"' } },
-            ),
+        apiMocks.authorizedDownload.mockResolvedValueOnce({
+            response: new Response(failingStream('part'), {
+                headers: { 'content-disposition': 'attachment; filename="b.txt"' },
+            }),
             url: `${BASE}/api/x`,
-            onInstance: true,
         })
         const { downloadAttachment } = await import('./attachments.js')
         await expect(downloadAttachment(ID)).rejects.toThrow('connection reset')
@@ -453,7 +435,7 @@ describe('downloadAttachment', () => {
     })
 
     it('creates a missing folder when --output ends in a slash', async () => {
-        redirectThenFile('content')
+        serveFile('content')
         const { downloadAttachment } = await import('./attachments.js')
         const result = await downloadAttachment(ID, { output: './new/nested/' })
         expect(result.path).toBe(join('new', 'nested', 'a.txt'))
@@ -461,7 +443,7 @@ describe('downloadAttachment', () => {
     })
 
     it('says the folder is missing instead of a raw ENOENT', async () => {
-        redirectThenFile('content')
+        serveFile('content')
         const { downloadAttachment } = await import('./attachments.js')
         await expect(downloadAttachment(ID, { output: './missing/a.txt' })).rejects.toThrow(
             'Folder does not exist: ./missing',
@@ -469,101 +451,22 @@ describe('downloadAttachment', () => {
     })
 
     it('names the file from the served URL when there is no Content-Disposition', async () => {
-        apiMocks.authorizedFetch
-            .mockResolvedValueOnce({
-                response: new Response(null, {
-                    status: 302,
-                    headers: {
-                        location: 'https://bucket.s3.amazonaws.com/uploads/u/a/plan.pdf?s=1',
-                    },
-                }),
-                url: `${BASE}/api/attachments.redirect?id=${ID}`,
-                onInstance: true,
-            })
-            .mockResolvedValueOnce({
-                response: new Response('pdf'),
-                url: 'https://bucket.s3.amazonaws.com/uploads/u/a/plan.pdf?s=1',
-                onInstance: false,
-            })
+        apiMocks.authorizedDownload.mockResolvedValueOnce({
+            response: new Response('pdf'),
+            url: 'https://bucket.s3.amazonaws.com/uploads/u/a/plan.pdf?s=1',
+        })
         const { downloadAttachment } = await import('./attachments.js')
         const result = await downloadAttachment(ID)
-        expect(apiMocks.authorizedFetch.mock.calls[1][0]).toBe(
-            'https://bucket.s3.amazonaws.com/uploads/u/a/plan.pdf?s=1',
-        )
         expect(result.name).toBe('plan.pdf')
-    })
-
-    it.each([
-        [
-            'a storage redirect',
-            'https://bucket.s3.amazonaws.com/a?s=1',
-            '/signed/file?s=2',
-            'https://bucket.s3.amazonaws.com/signed/file?s=2',
-        ],
-        [
-            'a sub-path install',
-            'https://example.com/wiki/api/attachments.redirect?id=1',
-            '/wiki/api/files.get?sig=s',
-            'https://example.com/wiki/api/files.get?sig=s',
-        ],
-    ])(
-        'resolves a root-relative redirect against the requested URL (%s)',
-        async (_case, requested, location, expected) => {
-            apiMocks.authorizedFetch
-                .mockResolvedValueOnce({
-                    response: new Response(null, { status: 302, headers: { location } }),
-                    url: requested,
-                    onInstance: false,
-                })
-                .mockResolvedValueOnce({
-                    response: new Response('x', {
-                        headers: { 'content-disposition': 'attachment; filename="a.txt"' },
-                    }),
-                    url: expected,
-                    onInstance: false,
-                })
-            const { downloadAttachment } = await import('./attachments.js')
-            await downloadAttachment(ID)
-            expect(apiMocks.authorizedFetch.mock.calls[1][0]).toBe(expected)
-        },
-    )
-
-    it('cancels the redirect response body before following it', async () => {
-        const cancel = vi.fn()
-        apiMocks.authorizedFetch
-            .mockResolvedValueOnce({
-                response: new Response(new ReadableStream({ cancel }), {
-                    status: 302,
-                    headers: { location: '/api/files.get?sig=signed' },
-                }),
-                url: `${BASE}/api/x`,
-                onInstance: true,
-            })
-            .mockResolvedValueOnce({
-                response: new Response('content', {
-                    headers: { 'content-disposition': 'attachment; filename="a.txt"' },
-                }),
-                url: `${BASE}/api/x`,
-                onInstance: true,
-            })
-        const { downloadAttachment } = await import('./attachments.js')
-        await downloadAttachment(ID)
-        expect(cancel).toHaveBeenCalled()
     })
 
     it('keeps a dangling symlink when the response stream fails before the file opens', async () => {
         await symlink(join(dir, 'nowhere.txt'), join(dir, 'a.txt'))
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(
-                new ReadableStream({
-                    start(controller) {
-                        controller.error(new Error('connection reset'))
-                    },
-                }),
-                { headers: { 'content-disposition': 'attachment; filename="a.txt"' } },
-            ),
+        apiMocks.authorizedDownload.mockResolvedValueOnce({
+            response: new Response(failingStream(), {
+                headers: { 'content-disposition': 'attachment; filename="a.txt"' },
+            }),
             url: `${BASE}/api/x`,
-            onInstance: true,
         })
         const { downloadAttachment } = await import('./attachments.js')
         await expect(downloadAttachment(ID)).rejects.toThrow()
@@ -571,24 +474,10 @@ describe('downloadAttachment', () => {
     })
 
     it('reports Outline errors such as a missing attachment', async () => {
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response('{}', { status: 404 }),
-            url: `${BASE}/api/x`,
-            onInstance: true,
-        })
+        apiMocks.authorizedDownload.mockRejectedValueOnce(new Error('API error: Not found'))
         const { downloadAttachment } = await import('./attachments.js')
         await expect(downloadAttachment(ID)).rejects.toThrow(
-            `Download of attachment ${ID} failed: API error: 404`,
+            `Download of attachment ${ID} failed: API error: Not found`,
         )
-    })
-
-    it('stops after too many redirects', async () => {
-        apiMocks.authorizedFetch.mockResolvedValue({
-            response: new Response(null, { status: 302, headers: { location: '/loop' } }),
-            url: `${BASE}/api/x`,
-            onInstance: true,
-        })
-        const { downloadAttachment } = await import('./attachments.js')
-        await expect(downloadAttachment(ID)).rejects.toThrow('Too many redirects')
     })
 })

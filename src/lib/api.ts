@@ -166,28 +166,24 @@ export async function toApiError(res: FetchResponse): Promise<Error> {
 /**
  * Turn sdk-core's error for a failed API call into the CLI's. A request that
  * got no response keeps sdk-core's `NetworkError`, whose message names the
- * cause (`fetch failed (ECONNREFUSED: ...)`).
+ * cause (`fetch failed (ECONNREFUSED: ...)`), and a download that redirected
+ * too many times keeps its message too, rather than reading as a 302.
  */
 function toCliApiError(error: ApiRequestError): Error {
     const status = error.httpStatusCode
-    if (status === undefined) return error
+    if (status === undefined || (status >= 300 && status < 400)) return error
     return new Error(apiErrorMessage(status, STATUS_CODES[status] ?? '', error.responseData), {
         cause: error,
     })
 }
 
 /**
- * Core API request function without spinner wrapping.
+ * An sdk-core API client for the target's instance and token. The token only
+ * goes to the instance's own origin.
  */
-async function rawApiRequest<T>(
-    path: string,
-    body: object = {},
-    overrides: ApiRequestOverrides = {},
-): Promise<PaginatedResult<T>> {
-    const target = await resolveTarget(overrides)
+function createOutlineClient(target: AuthorizedTarget) {
     let token = target.token
-
-    const client = createApiClient({
+    return createApiClient({
         baseUrl: `${target.baseUrl}/api`,
         token: () => token,
         fetch: outlineFetch,
@@ -200,16 +196,58 @@ async function rawApiRequest<T>(
             return true
         },
     })
+}
 
+/**
+ * Core API request function without spinner wrapping.
+ */
+async function rawApiRequest<T>(
+    path: string,
+    body: object = {},
+    overrides: ApiRequestOverrides = {},
+): Promise<PaginatedResult<T>> {
+    const client = createOutlineClient(await resolveTarget(overrides))
     const json = await client.request<ApiResponse<T>>({ method: 'POST', path, body })
     return { data: json.data, pagination: json.pagination }
+}
+
+export type AuthorizedDownload = {
+    /** The successful response, unread. */
+    response: FetchResponse
+    /**
+     * The URL the response came from, after any redirects, or `''` when the
+     * response doesn't say.
+     */
+    url: string
+}
+
+/**
+ * Download a file from a path on the Outline instance, such as
+ * `/api/attachments.redirect?id=...`, appended to the base URL the way
+ * `apiRequest` builds its URLs, so a sub-path install keeps its prefix.
+ *
+ * Redirects are followed (at most 5), and the bearer token is dropped at the
+ * first one to another origin, so it never reaches third-party storage such as
+ * S3. A 401 from the instance refreshes a stored token and tries once more. The
+ * response comes back unread, with no timeout, for the caller to stream; an
+ * error status rejects with the same error `apiRequest` throws.
+ */
+export async function authorizedDownload(
+    path: string,
+    overrides: ApiRequestOverrides = {},
+): Promise<AuthorizedDownload> {
+    const target = await resolveTarget(overrides)
+    const url = `${target.baseUrl}${path}`
+    const response = await createOutlineClient(target).download({ url, timeout: 0 })
+    // undici's response carries the URL it was fetched from, which after
+    // redirects is the last one's target. sdk-core's response type leaves it out.
+    return { response, url: (response as { url?: string }).url ?? '' }
 }
 
 export type AuthorizedFetchInit = {
     method: string
     headers?: Record<string, string>
     body?: BodyInit
-    redirect?: RequestRedirect
 }
 
 export type AuthorizedFetchResult = {
@@ -247,7 +285,6 @@ export async function authorizedFetch(
                 ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
             ...(init.body === undefined ? {} : { body: init.body }),
-            ...(init.redirect ? { redirect: init.redirect } : {}),
         })
 
     const response = onInstance ? await sendWithAuth(target, send) : await send()

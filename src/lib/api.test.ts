@@ -14,22 +14,22 @@ vi.mock('../transport/outline-fetch.js', () => ({
     outlineFetch: vi.fn(),
 }))
 
+beforeEach(() => {
+    delete process.env.OUTLINE_API_TOKEN
+    authMocks.getApiToken.mockReset().mockResolvedValue('test-token')
+    authMocks.getRequestContext
+        .mockReset()
+        .mockResolvedValue({ baseUrl: 'https://test.outline.com' })
+    authMocks.proactiveRefresh.mockReset().mockResolvedValue(undefined)
+    authMocks.reactiveRefresh.mockReset().mockResolvedValue(false)
+})
+
+afterEach(() => {
+    vi.clearAllMocks()
+    vi.unstubAllEnvs()
+})
+
 describe('apiRequest', () => {
-    beforeEach(() => {
-        delete process.env.OUTLINE_API_TOKEN
-        authMocks.getApiToken.mockReset().mockResolvedValue('test-token')
-        authMocks.getRequestContext
-            .mockReset()
-            .mockResolvedValue({ baseUrl: 'https://test.outline.com' })
-        authMocks.proactiveRefresh.mockReset().mockResolvedValue(undefined)
-        authMocks.reactiveRefresh.mockReset().mockResolvedValue(false)
-    })
-
-    afterEach(() => {
-        vi.clearAllMocks()
-        vi.unstubAllEnvs()
-    })
-
     it('sends API requests through outlineFetch', async () => {
         const { outlineFetch } = await import('../transport/outline-fetch.js')
         ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(
@@ -207,10 +207,7 @@ describe('apiRequest', () => {
         f.mockResolvedValue(new Response(null, { status: 302, headers: { location: '/x' } }))
 
         const { authorizedFetch } = await import('./api.js')
-        const result = await authorizedFetch('/api/attachments.redirect?id=1', {
-            method: 'GET',
-            redirect: 'manual',
-        })
+        const result = await authorizedFetch('/api/attachments.redirect?id=1', { method: 'GET' })
 
         expect(result.url).toBe('https://test.outline.com/api/attachments.redirect?id=1')
         expect(result.onInstance).toBe(true)
@@ -218,7 +215,6 @@ describe('apiRequest', () => {
         expect(f).toHaveBeenCalledWith('https://test.outline.com/api/attachments.redirect?id=1', {
             method: 'GET',
             headers: { Authorization: 'Bearer test-token' },
-            redirect: 'manual',
         })
     })
 
@@ -287,5 +283,161 @@ describe('apiRequest', () => {
 
         expect(authMocks.proactiveRefresh).not.toHaveBeenCalled()
         expect(authMocks.reactiveRefresh).not.toHaveBeenCalled()
+    })
+})
+
+describe('authorizedDownload', () => {
+    const ATTACHMENT = '/api/attachments.redirect?id=1'
+
+    function redirect(location: string): Response {
+        return new Response(null, { status: 302, headers: { location } })
+    }
+
+    /** A response as undici returns it, carrying the URL it was fetched from. */
+    function served(body: string, url: string): Response {
+        const response = new Response(body)
+        Object.defineProperty(response, 'url', { value: url })
+        return response
+    }
+
+    async function sent() {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        return vi.mocked(outlineFetch).mock.calls.map(([url, init]) => ({
+            url,
+            authorization: new Headers(init?.headers).get('Authorization'),
+        }))
+    }
+
+    it('sends the token to the instance and drops it at a redirect to storage', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch)
+            .mockResolvedValueOnce(redirect('https://bucket.s3.amazonaws.com/a/plan.pdf?s=1'))
+            .mockResolvedValueOnce(served('pdf', 'https://bucket.s3.amazonaws.com/a/plan.pdf?s=1'))
+
+        const { authorizedDownload } = await import('./api.js')
+        const result = await authorizedDownload(ATTACHMENT)
+
+        expect(await sent()).toEqual([
+            {
+                url: 'https://test.outline.com/api/attachments.redirect?id=1',
+                authorization: 'Bearer test-token',
+            },
+            { url: 'https://bucket.s3.amazonaws.com/a/plan.pdf?s=1', authorization: null },
+        ])
+        expect(result.url).toBe('https://bucket.s3.amazonaws.com/a/plan.pdf?s=1')
+        expect(await result.response.text()).toBe('pdf')
+    })
+
+    it.each([
+        [
+            'a sub-path install',
+            'https://example.com/wiki',
+            ['/wiki/api/files.get?sig=s'],
+            'https://example.com/wiki/api/files.get?sig=s',
+        ],
+        [
+            'a storage redirect',
+            'https://test.outline.com',
+            ['https://bucket.s3.amazonaws.com/a?s=1', '/signed/file?s=2'],
+            'https://bucket.s3.amazonaws.com/signed/file?s=2',
+        ],
+    ])(
+        'resolves a root-relative redirect against the URL just requested (%s)',
+        async (_case, baseUrl, locations, expected) => {
+            authMocks.getRequestContext.mockResolvedValue({ baseUrl })
+            const { outlineFetch } = await import('../transport/outline-fetch.js')
+            for (const location of locations) {
+                vi.mocked(outlineFetch).mockResolvedValueOnce(redirect(location))
+            }
+            vi.mocked(outlineFetch).mockResolvedValueOnce(new Response('x'))
+
+            const { authorizedDownload } = await import('./api.js')
+            await authorizedDownload(ATTACHMENT)
+
+            expect((await sent()).at(-1)?.url).toBe(expected)
+        },
+    )
+
+    it('gives a download no timeout, as a large file can take a while', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(new Response('x'))
+
+        const { authorizedDownload } = await import('./api.js')
+        await authorizedDownload(ATTACHMENT)
+
+        expect(vi.mocked(outlineFetch).mock.calls[0]?.[1]?.timeout).toBe(0)
+    })
+
+    it('refreshes a stored token and tries once more on a 401 from the instance', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch)
+            .mockResolvedValueOnce(errResponse(401, 'Unauthorized'))
+            .mockResolvedValueOnce(new Response('x'))
+        authMocks.reactiveRefresh.mockResolvedValueOnce(true)
+        authMocks.getApiToken.mockResolvedValueOnce('stale').mockResolvedValueOnce('rotated')
+
+        const { authorizedDownload } = await import('./api.js')
+        await authorizedDownload(ATTACHMENT)
+
+        expect((await sent()).map((call) => call.authorization)).toEqual([
+            'Bearer stale',
+            'Bearer rotated',
+        ])
+    })
+
+    it('does not refresh the token on a 401 from storage', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch)
+            .mockResolvedValueOnce(redirect('https://bucket.s3.amazonaws.com/a/plan.pdf?s=1'))
+            .mockResolvedValueOnce(errResponse(401, 'Unauthorized'))
+
+        const { authorizedDownload } = await import('./api.js')
+        await expect(authorizedDownload(ATTACHMENT)).rejects.toThrow('401')
+        expect(authMocks.reactiveRefresh).not.toHaveBeenCalled()
+        expect(outlineFetch).toHaveBeenCalledTimes(2)
+    })
+
+    it('tries again when a request gets no response', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch)
+            .mockRejectedValueOnce(new TypeError('fetch failed'))
+            .mockResolvedValueOnce(new Response('x'))
+
+        const { authorizedDownload } = await import('./api.js')
+        const { response } = await authorizedDownload(ATTACHMENT)
+
+        expect(await response.text()).toBe('x')
+        expect(outlineFetch).toHaveBeenCalledTimes(2)
+    })
+
+    it("leaves the URL empty when the response doesn't carry one", async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        const response = new Response('x')
+        Object.defineProperty(response, 'url', { value: undefined })
+        vi.mocked(outlineFetch).mockResolvedValueOnce(response)
+
+        const { authorizedDownload } = await import('./api.js')
+
+        expect((await authorizedDownload(ATTACHMENT)).url).toBe('')
+    })
+
+    it("reports an error status with Outline's message", async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(
+            errResponse(404, 'Not Found', { error: 'not_found', message: 'Resource not found' }),
+        )
+
+        const { authorizedDownload } = await import('./api.js')
+        await expect(authorizedDownload(ATTACHMENT)).rejects.toThrow(
+            'API error: Resource not found',
+        )
+    })
+
+    it('stops after too many redirects', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockImplementation(async () => redirect('/loop'))
+
+        const { authorizedDownload } = await import('./api.js')
+        await expect(authorizedDownload(ATTACHMENT)).rejects.toThrow('Too many redirects')
     })
 })
