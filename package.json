@@ -60,7 +60,7 @@
 		"marked-terminal-renderer": "2.2.0",
 		"oauth4webapi": "3.8.9",
 		"open": "11.0.4",
-		"undici": "7.30.3"
+		"undici": "7.30.5"
 	},
 	"devDependencies": {
 		"@semantic-release/changelog": "7.0.0",
