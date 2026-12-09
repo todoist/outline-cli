@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { stripVTControlCharacters } from 'node:util'
 import { captureConsole, createTestProgram, mockStdin } from '@todoist/cli-core/testing'
 import {
     type MockInstance,
@@ -36,6 +37,10 @@ const users = [
 async function mockApi() {
     const { apiRequest } = await import('../lib/api.js')
     return apiRequest as ReturnType<typeof vi.fn>
+}
+
+function output(spy: MockInstance): string[] {
+    return lines(spy).map((line) => stripVTControlCharacters(line))
 }
 
 async function run(...args: string[]) {
@@ -367,8 +372,8 @@ describe('api command', () => {
         )
     })
 
-    describe('deletes and revokes', () => {
-        it.each([
+    describe('methods that delete data or remove access', () => {
+        const DESTRUCTIVE = [
             ['documents.delete'],
             ['groups.delete'],
             ['documents.permanent_delete'],
@@ -379,82 +384,109 @@ describe('api command', () => {
             ['collections.remove_user'],
             ['groups.remove_user'],
             ['collections.remove_group'],
-        ])('%s without --confirm fails with CONFIRMATION_REQUIRED', async (method) => {
+        ]
+
+        it.each(DESTRUCTIVE)('%s without --yes previews and calls nothing', async (method) => {
             const apiRequest = await mockApi()
 
-            await expect(run(method, '--data', '{"id": "doc-1"}')).rejects.toMatchObject({
-                code: 'CONFIRMATION_REQUIRED',
-                message: `${method} deletes data or removes access, and requires confirmation.`,
-            })
+            await run(method, '--data', '{"id": "id-1"}')
+
             expect(apiRequest).not.toHaveBeenCalled()
+            expect(output(log)).toEqual([`Would call ${method}`, 'Use --yes to confirm.'])
         })
 
-        it('gives a command to re-run with --confirm', async () => {
-            await expect(run('shares.revoke', '--data', '{"id": "id-1"}')).rejects.toMatchObject({
-                hints: [
-                    `Re-run with --confirm, e.g. ol api shares.revoke --data '{"id": "<id>"}' --confirm`,
-                ],
-            })
-            await expect(run('documents.empty_trash')).rejects.toMatchObject({
-                hints: ['Re-run with --confirm: ol api documents.empty_trash --confirm'],
-            })
-        })
+        it.each([['--json'], ['--ndjson'], ['--raw']])(
+            'with %s and no --yes fails with CONFIRMATION_REQUIRED',
+            async (flag) => {
+                const apiRequest = await mockApi()
 
-        it('checks --confirm before reading the body', async () => {
+                await expect(
+                    run('shares.revoke', '--data', '{"id": "id-1"}', flag),
+                ).rejects.toMatchObject({
+                    code: 'CONFIRMATION_REQUIRED',
+                    message:
+                        'Pass --yes to execute ol api shares.revoke, or --dry-run to preview it.',
+                })
+                expect(apiRequest).not.toHaveBeenCalled()
+                expect(log).not.toHaveBeenCalled()
+            },
+        )
+
+        it('checks confirmation before reading the body', async () => {
             const apiRequest = await mockApi()
 
             await expect(
-                run('documents.delete', '--file', join(TMP, 'missing.json')),
+                run('documents.delete', '--json', '--file', join(TMP, 'missing.json')),
             ).rejects.toMatchObject({ code: 'CONFIRMATION_REQUIRED' })
 
             mockStdin('', { isTTY: true })
-            await expect(run('documents.delete', '--stdin')).rejects.toMatchObject({
+            await expect(run('documents.delete', '--json', '--stdin')).rejects.toMatchObject({
                 code: 'CONFIRMATION_REQUIRED',
             })
             expect(apiRequest).not.toHaveBeenCalled()
         })
 
+        it.each([['--yes'], ['--confirm']])('%s calls the API', async (flag) => {
+            const apiRequest = await mockApi()
+            apiRequest.mockResolvedValue({ data: undefined })
+
+            await run('shares.revoke', '--data', '{"id": "id-1"}', '--json', flag)
+
+            expect(apiRequest).toHaveBeenCalledWith('shares.revoke', { id: 'id-1' }, NO_CONTENT)
+            expect(lines(log)).toEqual(['null'])
+        })
+
+        it('documents.empty_trash with --yes and no body sends {}', async () => {
+            const apiRequest = await mockApi()
+            apiRequest.mockResolvedValue({ data: undefined })
+
+            await run('documents.empty_trash', '--yes')
+
+            expect(apiRequest).toHaveBeenCalledWith('documents.empty_trash', {}, NO_CONTENT)
+        })
+
         it.each([['documents.deleted'], ['users.list'], ['groups.memberships']])(
-            '%s does not need --confirm',
+            '%s runs without --yes',
             async (method) => {
                 const apiRequest = await mockApi()
                 apiRequest.mockResolvedValue({ data: [] })
 
-                await run(method)
+                await run(method, '--json')
 
                 expect(apiRequest).toHaveBeenCalledWith(method, {}, NO_CONTENT)
             },
         )
+    })
 
-        it('documents.empty_trash with no body still needs --confirm', async () => {
-            const apiRequest = await mockApi()
-
-            await expect(run('documents.empty_trash')).rejects.toMatchObject({
-                code: 'CONFIRMATION_REQUIRED',
-            })
-            expect(apiRequest).not.toHaveBeenCalled()
-        })
-
-        it.each([['groups.delete'], ['shares.revoke']])(
-            '%s with --confirm calls the API',
+    describe('--dry-run', () => {
+        it.each([['shares.revoke'], ['users.list']])(
+            'previews %s with its body and calls nothing',
             async (method) => {
                 const apiRequest = await mockApi()
-                apiRequest.mockResolvedValue({ data: undefined })
 
-                await run(method, '--data', '{"id": "id-1"}', '--confirm')
+                await run(method, '--data', '{"id": "id-1"}', '--dry-run')
 
-                expect(apiRequest).toHaveBeenCalledWith(method, { id: 'id-1' }, NO_CONTENT)
+                expect(apiRequest).not.toHaveBeenCalled()
+                expect(output(log)).toEqual([
+                    `[dry-run] Would call ${method}:`,
+                    `  Method: ${method}`,
+                    '  Body: {"id":"id-1"}',
+                    'Run without --dry-run to execute.',
+                ])
             },
         )
 
-        it('documents.empty_trash with --confirm calls the API', async () => {
+        it('under --json prints a preview object, even with --yes', async () => {
             const apiRequest = await mockApi()
-            apiRequest.mockResolvedValue({ data: undefined })
 
-            await run('documents.empty_trash', '--confirm')
+            await run('shares.revoke', '--data', '{"id": "id-1"}', '--json', '--yes', '--dry-run')
 
-            expect(apiRequest).toHaveBeenCalledWith('documents.empty_trash', {}, NO_CONTENT)
-            expect(lines(log)).toEqual(['null'])
+            expect(apiRequest).not.toHaveBeenCalled()
+            expect(JSON.parse(lines(log).join('\n'))).toEqual({
+                status: 'preview',
+                command: 'ol api shares.revoke',
+                messages: ['Would call shares.revoke'],
+            })
         })
     })
 

@@ -151,8 +151,8 @@ ol collection delete <id> --yes
 ol api users.list --data '{"limit": 10}'
 ol api shares.create --file share.json          # or --stdin
 ol api documents.export --data '{"id": "<id>"}' --raw  # a text result as plain text
-ol api shares.revoke --data '{"id": "<id>"}' --confirm # delete, revoke, remove, suspend need --confirm
-ol api documents.empty_trash --confirm                 # so does emptying the trash
+ol api shares.revoke --data '{"id": "<id>"}'      # delete, revoke, remove, suspend preview; --yes runs, --dry-run previews
+ol api documents.empty_trash --yes                     # so does emptying the trash
 ```
 
 ## Output modes

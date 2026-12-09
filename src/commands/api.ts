@@ -1,8 +1,15 @@
 import { readFile } from 'node:fs/promises'
-import { formatJson, formatNdjson, readStdin } from '@todoist/cli-core'
+import {
+    formatJson,
+    formatNdjson,
+    previewUnlessConfirmed,
+    readStdin,
+    requireConfirmation,
+} from '@todoist/cli-core'
 import chalk from 'chalk'
-import type { Command } from 'commander'
+import { type Command, Option } from 'commander'
 import { type PaginatedResult, apiRequest } from '../lib/api.js'
+import { toConfirmationOptions } from '../lib/delete-options.js'
 import { BaseCliError, CliError, getErrorMessage } from '../lib/errors.js'
 
 const API_REFERENCE = 'https://www.getoutline.com/developers'
@@ -19,17 +26,22 @@ type ApiOptions = {
     raw?: boolean
     json?: boolean
     ndjson?: boolean
+    yes?: boolean
     confirm?: boolean
+    dryRun?: boolean
     full?: boolean
 }
 
 // Words in a method's action (`remove_user` -> remove, user) that delete data
-// or take access away. Whole words only, so `documents.deleted` (a list of the
-// trash) is a read.
+// or take access away: `documents.delete`, `documents.permanent_delete`,
+// `shares.revoke`, `collections.remove_user`, `users.suspend`, and
+// `documents.empty_trash`, which deletes everything in the trash for good.
+// Whole words only, so `documents.deleted` (a list of the trash) is a read.
+// Case-insensitive, as Outline's router matches method names.
 const DESTRUCTIVE_WORDS = new Set(['delete', 'revoke', 'remove', 'suspend'])
 
-function isDestructive(action: string): boolean {
-    const lower = action.toLowerCase()
+function isDestructive(method: string): boolean {
+    const lower = method.slice(method.lastIndexOf('.') + 1).toLowerCase()
     if (lower === 'empty_trash') return true
     return lower.split('_').some((word) => DESTRUCTIVE_WORDS.has(word))
 }
@@ -46,7 +58,7 @@ function parseMethod(input: string): string {
     return method
 }
 
-function checkOptions(method: string, opts: ApiOptions): void {
+function checkOptions(opts: ApiOptions): void {
     for (const flag of ['json', 'ndjson'] as const) {
         if (opts.raw && opts[flag]) {
             throw new CliError(
@@ -63,23 +75,6 @@ function checkOptions(method: string, opts: ApiOptions): void {
             'CONFLICTING_OPTIONS',
             '--data, --file and --stdin are mutually exclusive.',
             ['Pass the request body with only one of them'],
-        )
-    }
-
-    // `documents.delete`, `documents.permanent_delete`, `shares.revoke`,
-    // `collections.remove_user`, `users.suspend`, and `documents.empty_trash`,
-    // which deletes everything in the trash for good. Case-insensitive, as
-    // Outline's router matches method names.
-    const action = method.slice(method.lastIndexOf('.') + 1)
-    if (isDestructive(action) && !opts.confirm) {
-        const example =
-            action.toLowerCase() === 'empty_trash'
-                ? `Re-run with --confirm: ol api ${method} --confirm`
-                : `Re-run with --confirm, e.g. ol api ${method} --data '{"id": "<id>"}' --confirm`
-        throw new CliError(
-            'CONFIRMATION_REQUIRED',
-            `${method} deletes data or removes access, and requires confirmation.`,
-            [example],
         )
     }
 }
@@ -211,9 +206,11 @@ export function registerApiCommand(program: Command): void {
         .option('--ndjson', 'Output NDJSON: one line per item of a list')
         .option('--full', 'Accepted for consistency: the data is always printed in full')
         .option(
-            '--confirm',
-            'Confirm a method that deletes data or removes access (delete, revoke, remove, suspend, empty_trash)',
+            '--yes',
+            'Run a method that deletes data or removes access (delete, revoke, remove, suspend, empty_trash); without it, those preview',
         )
+        .option('--dry-run', 'Preview the call without making it')
+        .addOption(new Option('--confirm', 'Same as --yes').hideHelp())
         .addHelpText(
             'after',
             `
@@ -226,8 +223,32 @@ Methods and their parameters: ${API_REFERENCE}`,
         )
         .action(async (input: string, opts: ApiOptions) => {
             const method = parseMethod(input)
-            checkOptions(method, opts)
+            checkOptions(opts)
+
+            const command = `ol api ${method}`
+            const guarded = isDestructive(method) || opts.dryRun === true
+            // JSON and --raw output is read by scripts: a preview printed in
+            // its place would pass for the result, so those need --yes.
+            const confirmation = {
+                ...toConfirmationOptions(opts),
+                json: Boolean(opts.json || opts.ndjson),
+                quiet: opts.raw,
+            }
+            // Before reading the body, so a refused run reads nothing.
+            if (guarded) requireConfirmation(confirmation, { command })
+
             const body = await readBody(opts)
+            if (
+                guarded &&
+                previewUnlessConfirmed(confirmation, {
+                    command,
+                    action: `call ${method}`,
+                    summary: `Would call ${method}`,
+                    details: { Method: method, Body: JSON.stringify(body) },
+                })
+            ) {
+                return
+            }
 
             let result: PaginatedResult<unknown>
             try {
