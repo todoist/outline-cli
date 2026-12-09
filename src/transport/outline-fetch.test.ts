@@ -18,9 +18,10 @@ afterEach(async () => {
 })
 
 async function serve(handler: Parameters<typeof createServer>[1]): Promise<string> {
-    server = createServer(handler)
-    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve))
-    return `http://127.0.0.1:${(server?.address() as AddressInfo).port}`
+    const listening = createServer(handler)
+    server = listening
+    await new Promise<void>((resolve) => listening.listen(0, '127.0.0.1', resolve))
+    return `http://127.0.0.1:${(listening.address() as AddressInfo).port}`
 }
 
 describe('outlineFetch', () => {
