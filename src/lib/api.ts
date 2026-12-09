@@ -1,5 +1,10 @@
 import { STATUS_CODES } from 'node:http'
-import { type ApiRequestError, createApiClient, type FetchResponse } from '@todoist/sdk-core'
+import {
+    type ApiRequestError,
+    createApiClient,
+    type FetchResponse,
+    type MultipartBody,
+} from '@todoist/sdk-core'
 import { outlineFetch } from '../transport/outline-fetch.js'
 import { TOKEN_ENV_VAR } from './auth-constants.js'
 import { getApiToken, getRequestContext, proactiveRefresh, reactiveRefresh } from './auth.js'
@@ -128,20 +133,6 @@ async function rotatedToken(target: AuthorizedTarget): Promise<string | undefine
 }
 
 /**
- * Send a request with the target's token, and once more with a rotated token
- * if the instance answers 401.
- */
-async function sendWithAuth(
-    target: AuthorizedTarget,
-    send: (token: string) => Promise<FetchResponse>,
-): Promise<FetchResponse> {
-    const res = await send(target.token)
-    if (res.status !== 401) return res
-    const rotated = await rotatedToken(target)
-    return rotated === undefined ? res : send(rotated)
-}
-
-/**
  * The message for a failed Outline API response: the `message` from Outline's
  * JSON error body when there is one, else the status line.
  */
@@ -152,15 +143,16 @@ function apiErrorMessage(status: number, statusText: string, body: unknown): str
 }
 
 /**
- * Build the error thrown for a failed Outline API response, preferring the
- * message from Outline's JSON error body.
+ * The message for a failed transfer to third-party storage (S3 and
+ * compatibles), which answers with an XML error body rather than Outline's
+ * JSON: the status line, and S3's `<Message>` when there is one.
  */
-export async function toApiError(res: FetchResponse): Promise<Error> {
-    let body: unknown
-    try {
-        body = await res.json()
-    } catch {}
-    return new Error(apiErrorMessage(res.status, res.statusText, body))
+function storageErrorMessage(status: number, statusText: string, body: unknown): string {
+    const detail =
+        typeof body === 'string'
+            ? (body.match(/<Message>([^<]*)<\/Message>/)?.[1]?.trim() ?? '')
+            : ''
+    return `Storage error: ${`${status} ${statusText}`.trim()}${detail ? ` (${detail})` : ''}`
 }
 
 /**
@@ -173,6 +165,15 @@ function toCliApiError(error: ApiRequestError): Error {
     const status = error.httpStatusCode
     if (status === undefined || (status >= 300 && status < 400)) return error
     return new Error(apiErrorMessage(status, STATUS_CODES[status] ?? '', error.responseData), {
+        cause: error,
+    })
+}
+
+/** Turn sdk-core's error for a failed transfer to storage into the CLI's. */
+function toStorageError(error: ApiRequestError): Error {
+    const status = error.httpStatusCode
+    if (status === undefined) return error
+    return new Error(storageErrorMessage(status, STATUS_CODES[status] ?? '', error.responseData), {
         cause: error,
     })
 }
@@ -244,51 +245,55 @@ export async function authorizedDownload(
     return { response, url: (response as { url?: string }).url ?? '' }
 }
 
-export type AuthorizedFetchInit = {
-    method: string
-    headers?: Record<string, string>
-    body?: BodyInit
-}
-
-export type AuthorizedFetchResult = {
-    response: FetchResponse
-    /** Absolute URL the request went to. */
-    url: string
-    /** Whether that URL is on the Outline instance (and so carried the token). */
-    onInstance: boolean
+/**
+ * Upload a file as a `multipart/form-data` POST, to where `attachments.create`
+ * said: a path on the Outline instance (`/api/files.create` with local storage,
+ * appended to the base URL the way `apiRequest` builds its URLs) or a presigned
+ * POST to storage such as S3.
+ *
+ * The token goes only to the instance, where a 401 refreshes a stored token and
+ * sends once more, and never to storage. There is no timeout, as a large file
+ * can take a while. A failure rejects with the error `apiRequest` throws for the
+ * instance, and with a `Storage error: ...` for storage.
+ */
+export async function postUpload(
+    url: string,
+    body: MultipartBody,
+    overrides: ApiRequestOverrides = {},
+): Promise<void> {
+    const target = await resolveTarget(overrides)
+    const instancePath = url.startsWith('/') && !url.startsWith('//')
+    const absolute = instancePath ? `${target.baseUrl}${url}` : url
+    const onInstance = new URL(absolute).origin === new URL(target.baseUrl).origin
+    const client = onInstance
+        ? createOutlineClient(target)
+        : createApiClient({ baseUrl: absolute, fetch: outlineFetch, createError: toStorageError })
+    await client.request({
+        method: 'POST',
+        baseUrl: absolute,
+        path: '',
+        body,
+        timeout: 0,
+        ignoreResponseBody: true,
+    })
 }
 
 /**
- * Send a raw request with the account's bearer token, for transfers that are
- * not JSON API calls (multipart uploads, file downloads). `url` is either a
- * path on the Outline instance (`/api/...`, appended to the base URL the same
- * way `apiRequest` builds its URLs, so a sub-path install keeps its prefix) or
- * an absolute URL. The token is only attached when the URL is on the
- * instance's own origin, so it never reaches third-party storage such as S3.
- * The response is returned as-is: callers check `ok` and read the body.
+ * Upload a file with a presigned PUT, which `attachments.create` hands out for
+ * S3-compatible storage. The URL carries its own signature, so no token is
+ * sent. There is no timeout. A failure rejects with a `Storage error: ...`.
  */
-export async function authorizedFetch(
+export async function putUpload(
     url: string,
-    init: AuthorizedFetchInit,
-    overrides: ApiRequestOverrides = {},
-): Promise<AuthorizedFetchResult> {
-    const target = await resolveTarget(overrides)
-    const instancePath = url.startsWith('/') && !url.startsWith('//')
-    const resolved = new URL(instancePath ? `${target.baseUrl}${url}` : url)
-    const onInstance = resolved.origin === new URL(target.baseUrl).origin
-
-    const send = (token?: string) =>
-        outlineFetch(resolved.toString(), {
-            method: init.method,
-            headers: {
-                ...init.headers,
-                ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-            ...(init.body === undefined ? {} : { body: init.body }),
-        })
-
-    const response = onInstance ? await sendWithAuth(target, send) : await send()
-    return { response, url: resolved.toString(), onInstance }
+    init: { headers: Record<string, string>; body: Blob },
+): Promise<void> {
+    const response = await outlineFetch(url, { method: 'PUT', ...init })
+    if (response.ok) return
+    let body = ''
+    try {
+        body = await response.text()
+    } catch {}
+    throw new Error(storageErrorMessage(response.status, response.statusText, body))
 }
 
 /**

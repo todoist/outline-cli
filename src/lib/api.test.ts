@@ -1,3 +1,4 @@
+import { createMultipartBody, toFilePart } from '@todoist/sdk-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { errResponse, okResponse } from '../_fixtures/auth.js'
 
@@ -201,78 +202,6 @@ describe('apiRequest', () => {
         expect(headers.Authorization).toBe('Bearer rotated-proactive')
     })
 
-    it('authorizedFetch sends the bearer token to paths on the instance', async () => {
-        const { outlineFetch } = await import('../transport/outline-fetch.js')
-        const f = outlineFetch as ReturnType<typeof vi.fn>
-        f.mockResolvedValue(new Response(null, { status: 302, headers: { location: '/x' } }))
-
-        const { authorizedFetch } = await import('./api.js')
-        const result = await authorizedFetch('/api/attachments.redirect?id=1', { method: 'GET' })
-
-        expect(result.url).toBe('https://test.outline.com/api/attachments.redirect?id=1')
-        expect(result.onInstance).toBe(true)
-        expect(result.response.status).toBe(302)
-        expect(f).toHaveBeenCalledWith('https://test.outline.com/api/attachments.redirect?id=1', {
-            method: 'GET',
-            headers: { Authorization: 'Bearer test-token' },
-        })
-    })
-
-    it('authorizedFetch keeps a sub-path in the base URL, like apiRequest', async () => {
-        authMocks.getRequestContext.mockResolvedValue({ baseUrl: 'https://example.com/wiki' })
-        const { outlineFetch } = await import('../transport/outline-fetch.js')
-        const f = outlineFetch as ReturnType<typeof vi.fn>
-        f.mockResolvedValue(new Response('ok'))
-
-        const { authorizedFetch } = await import('./api.js')
-        const result = await authorizedFetch('/api/files.create', { method: 'POST' })
-
-        expect(f.mock.calls[0][0]).toBe('https://example.com/wiki/api/files.create')
-        expect(result.onInstance).toBe(true)
-    })
-
-    it('authorizedFetch never sends the token to another origin', async () => {
-        const { outlineFetch } = await import('../transport/outline-fetch.js')
-        const f = outlineFetch as ReturnType<typeof vi.fn>
-        f.mockResolvedValue(new Response(null, { status: 401 }))
-        const body = new Blob(['x'])
-
-        const { authorizedFetch } = await import('./api.js')
-        const result = await authorizedFetch('https://bucket.s3.amazonaws.com/', {
-            method: 'POST',
-            headers: { 'Content-Type': 'multipart/form-data; boundary=b' },
-            body,
-        })
-
-        expect(f).toHaveBeenCalledTimes(1)
-        expect(f.mock.calls[0][1]).toEqual({
-            method: 'POST',
-            headers: { 'Content-Type': 'multipart/form-data; boundary=b' },
-            body,
-        })
-        expect(result.onInstance).toBe(false)
-        // A 401 from third-party storage is not a token problem: no refresh.
-        expect(authMocks.reactiveRefresh).not.toHaveBeenCalled()
-    })
-
-    it('authorizedFetch refreshes and retries once on a 401 from the instance', async () => {
-        const { outlineFetch } = await import('../transport/outline-fetch.js')
-        const f = outlineFetch as ReturnType<typeof vi.fn>
-        f.mockResolvedValueOnce(errResponse(401, 'Unauthorized'))
-        f.mockResolvedValueOnce(new Response('ok'))
-        authMocks.reactiveRefresh.mockResolvedValueOnce(true)
-        authMocks.getApiToken
-            .mockResolvedValueOnce('stale-token')
-            .mockResolvedValueOnce('rotated-token')
-
-        const { authorizedFetch } = await import('./api.js')
-        const { response } = await authorizedFetch('/api/files.create', { method: 'POST' })
-
-        expect(response.ok).toBe(true)
-        const retryHeaders = f.mock.calls[1][1].headers as Record<string, string>
-        expect(retryHeaders.Authorization).toBe('Bearer rotated-token')
-    })
-
     it('does not refresh when OUTLINE_API_TOKEN is set (unmanaged token)', async () => {
         vi.stubEnv('OUTLINE_API_TOKEN', 'env-tok')
         const { outlineFetch } = await import('../transport/outline-fetch.js')
@@ -439,5 +368,151 @@ describe('authorizedDownload', () => {
 
         const { authorizedDownload } = await import('./api.js')
         await expect(authorizedDownload(ATTACHMENT)).rejects.toThrow('Too many redirects')
+    })
+})
+
+describe('uploads', () => {
+    function form() {
+        return createMultipartBody({
+            file: toFilePart(new Blob(['hello']), {
+                fileName: 'note.txt',
+                contentType: 'text/plain',
+            }),
+            fields: { key: 'uploads/x' },
+        })
+    }
+
+    async function sent() {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        return Promise.all(
+            vi.mocked(outlineFetch).mock.calls.map(async ([url, init]) => ({
+                url,
+                method: init?.method,
+                authorization: new Headers(init?.headers).get('Authorization'),
+                contentType: new Headers(init?.headers).get('Content-Type'),
+                body: init?.body instanceof Blob ? await init.body.text() : init?.body,
+                timeout: init?.timeout,
+            })),
+        )
+    }
+
+    const STORAGE_ERROR =
+        '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'
+
+    it('postUpload sends the token to a path on the instance, keeping a sub-path', async () => {
+        authMocks.getRequestContext.mockResolvedValue({ baseUrl: 'https://example.com/wiki' })
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(Response.json({ success: true }))
+        const body = form()
+
+        const { postUpload } = await import('./api.js')
+        await postUpload('/api/files.create', body)
+
+        const [request] = await sent()
+        expect(request).toMatchObject({
+            url: 'https://example.com/wiki/api/files.create',
+            method: 'POST',
+            authorization: 'Bearer test-token',
+            contentType: body.contentType,
+            timeout: 0,
+        })
+        expect(request?.body).toContain('filename="note.txt"')
+    })
+
+    it('postUpload never sends the token to storage, and a 401 there is not a token problem', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(
+            new Response(STORAGE_ERROR, { status: 401, statusText: 'Unauthorized' }),
+        )
+
+        const { postUpload } = await import('./api.js')
+        await expect(postUpload('https://bucket.s3.amazonaws.com', form())).rejects.toThrow(
+            'Storage error: 401 Unauthorized (Access Denied)',
+        )
+
+        expect(await sent()).toMatchObject([
+            { url: 'https://bucket.s3.amazonaws.com', authorization: null },
+        ])
+        expect(authMocks.reactiveRefresh).not.toHaveBeenCalled()
+    })
+
+    it('postUpload reports S3 failures as storage errors with the XML message', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(
+            new Response(STORAGE_ERROR, { status: 403, statusText: 'Forbidden' }),
+        )
+
+        const { postUpload } = await import('./api.js')
+        await expect(postUpload('https://bucket.s3.amazonaws.com', form())).rejects.toThrow(
+            'Storage error: 403 Forbidden (Access Denied)',
+        )
+    })
+
+    it('postUpload refreshes a stored token and sends the file once more on a 401 from the instance', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch)
+            .mockResolvedValueOnce(errResponse(401, 'Unauthorized'))
+            .mockResolvedValueOnce(Response.json({ success: true }))
+        authMocks.reactiveRefresh.mockResolvedValueOnce(true)
+        authMocks.getApiToken.mockResolvedValueOnce('stale').mockResolvedValueOnce('rotated')
+
+        const { postUpload } = await import('./api.js')
+        await postUpload('/api/files.create', form())
+
+        const requests = await sent()
+        expect(requests.map((request) => request.authorization)).toEqual([
+            'Bearer stale',
+            'Bearer rotated',
+        ])
+        expect(requests[1]?.body).toBe(requests[0]?.body)
+    })
+
+    it("postUpload reports an error from the instance with Outline's message", async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(
+            errResponse(400, 'Bad Request', {
+                error: 'validation_error',
+                message: 'File too large',
+            }),
+        )
+
+        const { postUpload } = await import('./api.js')
+        await expect(postUpload('/api/files.create', form())).rejects.toThrow(
+            'API error: File too large',
+        )
+    })
+
+    it('putUpload sends the file with the presigned headers and no token', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(new Response(null, { status: 200 }))
+
+        const { putUpload } = await import('./api.js')
+        await putUpload('https://bucket.s3.amazonaws.com/x?X-Amz-Signature=s', {
+            headers: { 'Content-Type': 'text/plain', 'x-amz-acl': 'private' },
+            body: new Blob(['hello']),
+        })
+
+        expect(await sent()).toMatchObject([
+            {
+                url: 'https://bucket.s3.amazonaws.com/x?X-Amz-Signature=s',
+                method: 'PUT',
+                authorization: null,
+                contentType: 'text/plain',
+                body: 'hello',
+            },
+        ])
+        expect(authMocks.getRequestContext).not.toHaveBeenCalled()
+    })
+
+    it('putUpload reports a failure as a storage error', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(
+            new Response(STORAGE_ERROR, { status: 403, statusText: 'Forbidden' }),
+        )
+
+        const { putUpload } = await import('./api.js')
+        await expect(
+            putUpload('https://bucket.s3.amazonaws.com/x', { headers: {}, body: new Blob(['x']) }),
+        ).rejects.toThrow('Storage error: 403 Forbidden (Access Denied)')
     })
 })

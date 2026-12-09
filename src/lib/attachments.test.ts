@@ -1,13 +1,14 @@
 import { mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { MultipartBody } from '@todoist/sdk-core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const apiMocks = vi.hoisted(() => ({
     apiRequest: vi.fn(),
     authorizedDownload: vi.fn(),
-    authorizedFetch: vi.fn(),
-    toApiError: vi.fn(async (res: Response) => new Error(`API error: ${res.status}`)),
+    postUpload: vi.fn(),
+    putUpload: vi.fn(),
 }))
 
 vi.mock('./api.js', () => apiMocks)
@@ -137,42 +138,6 @@ describe('attachment helpers', () => {
         expect(fileNameFromUrl('not a url')).toBeUndefined()
     })
 
-    it('encodes multipart bodies with escaped names and the file last', async () => {
-        const { buildMultipartBody } = await import('./attachments.js')
-        const { body, contentType } = buildMultipartBody(
-            { key: 'uploads/x', sig: 'abc' },
-            {
-                field: 'file',
-                name: 'a"b\r\n.txt',
-                contentType: 'text/plain',
-                blob: new Blob(['hello']),
-            },
-        )
-        const boundary = contentType.split('boundary=')[1]
-        const text = await body.text()
-        expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
-        expect(body.size).toBe(Buffer.byteLength(text))
-        expect(text).toBe(
-            [
-                `--${boundary}`,
-                'Content-Disposition: form-data; name="key"',
-                '',
-                'uploads/x',
-                `--${boundary}`,
-                'Content-Disposition: form-data; name="sig"',
-                '',
-                'abc',
-                `--${boundary}`,
-                'Content-Disposition: form-data; name="file"; filename="a%22b%0D%0A.txt"',
-                'Content-Type: text/plain',
-                '',
-                'hello',
-                `--${boundary}--`,
-                '',
-            ].join('\r\n'),
-        )
-    })
-
     it('guesses content types from extensions', async () => {
         const { guessContentType } = await import('./attachments.js')
         expect(guessContentType('A.PDF')).toBe('application/pdf')
@@ -190,13 +155,23 @@ describe('uploadAttachment', () => {
         file = join(dir, 'note.txt')
         await writeFile(file, 'hello')
         apiMocks.apiRequest.mockReset()
-        apiMocks.authorizedFetch.mockReset()
-        apiMocks.toApiError.mockClear()
+        apiMocks.postUpload.mockReset()
+        apiMocks.putUpload.mockReset()
     })
 
     afterEach(async () => {
         await rm(dir, { recursive: true, force: true })
     })
+
+    async function posted(): Promise<{ url: string; contentType: string; text: string }> {
+        const [url, multipart] = apiMocks.postUpload.mock.calls[0] as [string, MultipartBody]
+        expect(multipart).toBeInstanceOf(MultipartBody)
+        const body = multipart.body as Blob
+        const text = await body.text()
+        // A `Blob` has a known length: a presigned S3 POST rejects a chunked body.
+        expect(body.size).toBe(Buffer.byteLength(text))
+        return { url, contentType: multipart.contentType, text }
+    }
 
     it('registers the attachment then posts the form to the upload URL', async () => {
         apiMocks.apiRequest.mockResolvedValueOnce({
@@ -207,11 +182,7 @@ describe('uploadAttachment', () => {
                 attachment: attachment(),
             },
         })
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: Response.json({ success: true }),
-            url: `${BASE}/api/x`,
-            onInstance: true,
-        })
+        apiMocks.postUpload.mockResolvedValueOnce(undefined)
 
         const { uploadAttachment } = await import('./attachments.js')
         const result = await uploadAttachment({ filePath: file, documentId: DOC_ID })
@@ -223,14 +194,50 @@ describe('uploadAttachment', () => {
             size: 5,
             preset: 'documentAttachment',
         })
-        const [url, init] = apiMocks.authorizedFetch.mock.calls[0]
+        const { url, contentType, text } = await posted()
         expect(url).toBe('/api/files.create')
-        expect(init.method).toBe('POST')
-        expect(init.headers['Content-Type']).toMatch(/^multipart\/form-data; boundary=/)
-        const body = await (init.body as Blob).text()
-        expect(body).toContain('name="sig"\r\n\r\nsigned\r\n')
-        expect(body).toContain('filename="note.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n')
+        expect(contentType).toMatch(/^multipart\/form-data; boundary=/)
+        expect(text).toContain('name="sig"\r\n\r\nsigned\r\n')
+        expect(text).toContain('filename="note.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n')
         expect(result).toMatchObject({ id: ID, name: 'note.txt', size: 5 })
+    })
+
+    // A presigned S3 POST ignores any field after the file, so the file goes last.
+    it('sends the form fields before the file, with the file name escaped', async () => {
+        apiMocks.apiRequest.mockResolvedValueOnce({
+            data: {
+                mode: 'post',
+                uploadUrl: 'https://bucket.s3.amazonaws.com',
+                form: { key: 'uploads/x', policy: 'p' },
+                attachment: attachment(),
+            },
+        })
+        apiMocks.postUpload.mockResolvedValueOnce(undefined)
+
+        const { uploadAttachment } = await import('./attachments.js')
+        await uploadAttachment({ filePath: file, documentId: DOC_ID, name: 'a"b\r\n.txt' })
+
+        const { contentType, text } = await posted()
+        const boundary = contentType.split('boundary=')[1]
+        expect(text).toBe(
+            [
+                `--${boundary}`,
+                'Content-Disposition: form-data; name="key"',
+                '',
+                'uploads/x',
+                `--${boundary}`,
+                'Content-Disposition: form-data; name="policy"',
+                '',
+                'p',
+                `--${boundary}`,
+                'Content-Disposition: form-data; name="file"; filename="a%22b%0D%0A.txt"',
+                'Content-Type: text/plain',
+                '',
+                'hello',
+                `--${boundary}--`,
+                '',
+            ].join('\r\n'),
+        )
     })
 
     it('treats a response without a mode as a form upload (older servers)', async () => {
@@ -241,17 +248,13 @@ describe('uploadAttachment', () => {
                 attachment: attachment(),
             },
         })
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(null, { status: 204 }),
-            url: 'https://bucket.s3.amazonaws.com/',
-            onInstance: false,
-        })
+        apiMocks.postUpload.mockResolvedValueOnce(undefined)
 
         const { uploadAttachment } = await import('./attachments.js')
         await uploadAttachment({ filePath: file, documentId: DOC_ID })
 
-        expect(apiMocks.authorizedFetch.mock.calls[0][0]).toBe('https://bucket.s3.amazonaws.com')
-        expect(apiMocks.authorizedFetch.mock.calls[0][1].method).toBe('POST')
+        expect((await posted()).url).toBe('https://bucket.s3.amazonaws.com')
+        expect(apiMocks.putUpload).not.toHaveBeenCalled()
     })
 
     it('uses a presigned PUT with the returned headers in put mode', async () => {
@@ -263,11 +266,7 @@ describe('uploadAttachment', () => {
                 attachment: attachment(),
             },
         })
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(null, { status: 200 }),
-            url: 'https://bucket.s3.amazonaws.com/x',
-            onInstance: false,
-        })
+        apiMocks.putUpload.mockResolvedValueOnce(undefined)
 
         const { uploadAttachment } = await import('./attachments.js')
         await uploadAttachment({
@@ -281,11 +280,11 @@ describe('uploadAttachment', () => {
             name: 'renamed.md',
             contentType: 'text/markdown',
         })
-        const [url, init] = apiMocks.authorizedFetch.mock.calls[0]
+        const [url, init] = apiMocks.putUpload.mock.calls[0]
         expect(url).toBe('https://bucket.s3.amazonaws.com/x?X-Amz-Signature=s')
-        expect(init.method).toBe('PUT')
         expect(init.headers).toEqual({ 'Content-Type': 'text/markdown', 'x-amz-acl': 'private' })
         expect(await (init.body as Blob).text()).toBe('hello')
+        expect(apiMocks.postUpload).not.toHaveBeenCalled()
     })
 
     it('deletes the registered attachment when the transfer fails', async () => {
@@ -294,43 +293,12 @@ describe('uploadAttachment', () => {
                 data: { mode: 'post', uploadUrl: '/api/files.create', attachment: attachment() },
             })
             .mockResolvedValueOnce({ data: undefined })
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response('nope', { status: 413 }),
-            url: `${BASE}/api/x`,
-            onInstance: true,
-        })
+        apiMocks.postUpload.mockRejectedValueOnce(new Error('API error: 413 Payload Too Large'))
 
         const { uploadAttachment } = await import('./attachments.js')
         await expect(uploadAttachment({ filePath: file, documentId: DOC_ID })).rejects.toThrow(
-            'Upload of note.txt failed: API error: 413',
+            'Upload of note.txt failed: API error: 413 Payload Too Large',
         )
-        expect(apiMocks.apiRequest).toHaveBeenLastCalledWith('attachments.delete', { id: ID })
-    })
-
-    it('reports S3 failures as storage errors with the XML message', async () => {
-        apiMocks.apiRequest
-            .mockResolvedValueOnce({
-                data: {
-                    mode: 'post',
-                    uploadUrl: 'https://bucket.s3.amazonaws.com',
-                    attachment: attachment(),
-                },
-            })
-            .mockResolvedValueOnce({ data: undefined })
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(
-                '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>',
-                { status: 403, statusText: 'Forbidden' },
-            ),
-            url: 'https://bucket.s3.amazonaws.com/',
-            onInstance: false,
-        })
-
-        const { uploadAttachment } = await import('./attachments.js')
-        await expect(uploadAttachment({ filePath: file, documentId: DOC_ID })).rejects.toThrow(
-            'Upload of note.txt failed: Storage error: 403 Forbidden (Access Denied)',
-        )
-        expect(apiMocks.toApiError).not.toHaveBeenCalled()
         expect(apiMocks.apiRequest).toHaveBeenLastCalledWith('attachments.delete', { id: ID })
     })
 
