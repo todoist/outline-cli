@@ -438,29 +438,10 @@ describe('downloadAttachment', () => {
         expect(await readFile(join(dir, 'a.txt'), 'utf-8')).toBe('original')
     })
 
-    it('removes the partial new file when the response stream fails', async () => {
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(
-                new ReadableStream({
-                    start(controller) {
-                        controller.enqueue(new TextEncoder().encode('part'))
-                        controller.error(new Error('connection reset'))
-                    },
-                }),
-                { headers: { 'content-disposition': 'attachment; filename="b.txt"' } },
-            ),
-            url: `${BASE}/api/x`,
-            onInstance: true,
-        })
-        const { downloadAttachment } = await import('./attachments.js')
-        await expect(downloadAttachment(ID)).rejects.toThrow('connection reset')
-        await expect(readFile(join(dir, 'b.txt'))).rejects.toThrow('ENOENT')
-    })
-
     // The response can fail before the file has finished opening. The file
     // then appears after the clean-up ran, unless the clean-up waits for it.
     // One failure rarely loses that race, so run many at once.
-    it('leaves no file behind when the response fails while the file is still opening', async () => {
+    it('removes the partial new file when the response stream fails', async () => {
         const downloads = Array.from({ length: 200 }, (_, i) => {
             apiMocks.authorizedFetch.mockResolvedValueOnce({
                 response: new Response(
@@ -479,7 +460,12 @@ describe('downloadAttachment', () => {
         })
         const results = await Promise.allSettled(downloads)
 
-        expect(results.every((result) => result.status === 'rejected')).toBe(true)
+        const reasons = results.map((result) =>
+            result.status === 'rejected' ? (result.reason as Error).message : 'downloaded',
+        )
+        expect(new Set(reasons)).toEqual(
+            new Set([`Download of attachment ${ID} failed: connection reset`]),
+        )
         expect(await readdir(dir)).toEqual([])
     })
 

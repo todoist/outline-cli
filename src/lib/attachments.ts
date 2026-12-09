@@ -461,6 +461,8 @@ export async function downloadAttachment(
         // A failed pipeline destroys the file stream, but a stream still opening
         // finishes opening first, creating the file. Wait for it to close, so
         // that `opened` is settled and the file, if any, exists to be removed.
+        // Not `once` from `node:events`: the stream emits the pipeline's error
+        // just before `close`, which would reject that wait and skip all this.
         if (!destination.closed) {
             await new Promise((resolve) => destination.once('close', resolve))
         }
