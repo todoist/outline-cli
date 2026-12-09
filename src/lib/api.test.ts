@@ -39,14 +39,48 @@ describe('apiRequest', () => {
         const { apiRequest } = await import('./api.js')
         await apiRequest('documents.info', { id: 'abc' })
 
-        expect(outlineFetch).toHaveBeenCalledWith('https://test.outline.com/api/documents.info', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: 'Bearer test-token',
-            },
-            body: JSON.stringify({ id: 'abc' }),
-        })
+        expect(outlineFetch).toHaveBeenCalledTimes(1)
+        const [url, init] = vi.mocked(outlineFetch).mock.calls[0]
+        expect(url).toBe('https://test.outline.com/api/documents.info')
+        expect(init?.method).toBe('POST')
+        expect(init?.body).toBe(JSON.stringify({ id: 'abc' }))
+        const headers = new Headers(init?.headers)
+        expect(headers.get('Content-Type')).toBe('application/json')
+        expect(headers.get('Authorization')).toBe('Bearer test-token')
+    })
+
+    it('gives up on an API call that has not answered after 30 seconds', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockReturnValue(new Promise(() => {}))
+        const { apiRequest } = await import('./api.js')
+
+        vi.useFakeTimers()
+        try {
+            const request = expect(apiRequest('documents.list')).rejects.toThrow(
+                'Request timed out after 30000ms',
+            )
+            await vi.advanceTimersByTimeAsync(30_000)
+            await request
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
+    it('sends a write once when the instance cannot be reached, naming the cause', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockRejectedValue(
+            new TypeError('fetch failed', {
+                cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:443'), {
+                    code: 'ECONNREFUSED',
+                }),
+            }),
+        )
+
+        const { apiRequest } = await import('./api.js')
+        await expect(apiRequest('documents.create', { title: 'x' })).rejects.toThrow(
+            /fetch failed \(ECONNREFUSED/,
+        )
+        expect(outlineFetch).toHaveBeenCalledTimes(1)
     })
 
     it('returns data and pagination', async () => {
@@ -111,6 +145,44 @@ describe('apiRequest', () => {
         expect(f).toHaveBeenCalledTimes(2)
         const retryHeaders = f.mock.calls[1][1].headers as Record<string, string>
         expect(retryHeaders.Authorization).toBe('Bearer rotated-token')
+    })
+
+    it('surfaces the re-login hint when a 401 finds no refresh token', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValue(errResponse(401, 'Unauthorized'))
+        const { NoTokenError } = await vi.importActual<typeof import('./auth.js')>('./auth.js')
+        authMocks.reactiveRefresh.mockRejectedValueOnce(new NoTokenError())
+
+        const { apiRequest } = await import('./api.js')
+        await expect(apiRequest('documents.list')).rejects.toMatchObject({ code: 'NO_TOKEN' })
+        expect(outlineFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh a token from OUTLINE_API_TOKEN that gets a 401', async () => {
+        vi.stubEnv('OUTLINE_API_TOKEN', 'env-token')
+        authMocks.getApiToken.mockResolvedValue('env-token')
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValue(
+            errResponse(401, 'Unauthorized', { message: 'Authorization error' }),
+        )
+
+        const { apiRequest } = await import('./api.js')
+        await expect(apiRequest('documents.list')).rejects.toThrow('API error: Authorization error')
+        expect(outlineFetch).toHaveBeenCalledTimes(1)
+        expect(authMocks.reactiveRefresh).not.toHaveBeenCalled()
+    })
+
+    it('keeps a sub-path in the base URL', async () => {
+        authMocks.getRequestContext.mockResolvedValue({ baseUrl: 'https://example.com/wiki' })
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValue(okResponse({ data: {} }))
+
+        const { apiRequest } = await import('./api.js')
+        await apiRequest('documents.info', { id: 'abc' })
+
+        expect(vi.mocked(outlineFetch).mock.calls[0][0]).toBe(
+            'https://example.com/wiki/api/documents.info',
+        )
     })
 
     it('proactively refreshes a managed token and uses the rotated token (no extra store read)', async () => {
