@@ -164,8 +164,8 @@ function escapeMultipartValue(value: string): string {
  * Encode form fields plus one file as a `multipart/form-data` body.
  *
  * The body is a `Blob` rather than a `FormData` because requests go through
- * the bundled undici `fetch` (see `http-dispatcher.ts`), which does not accept
- * Node's global `FormData` and would send it as the string
+ * undici's own `fetch` (see `src/transport/outline-fetch.ts`), which does not
+ * accept Node's global `FormData` and would send it as the string
  * `[object FormData]`. A `Blob` assembled from the file's lazy `Blob` is
  * accepted by both `fetch` implementations, keeps a known `Content-Length`
  * (presigned S3 POSTs reject chunked bodies), and is never read into memory.
