@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { formatJson, formatNdjson, readStdin } from '@todoist/cli-core'
 import chalk from 'chalk'
 import type { Command } from 'commander'
-import { apiRequest } from '../lib/api.js'
+import { type PaginatedResult, apiRequest } from '../lib/api.js'
 import { BaseCliError, CliError, getErrorMessage } from '../lib/errors.js'
 
 const API_REFERENCE = 'https://www.getoutline.com/developers'
@@ -20,6 +20,18 @@ type ApiOptions = {
     json?: boolean
     ndjson?: boolean
     confirm?: boolean
+    full?: boolean
+}
+
+// Words in a method's action (`remove_user` -> remove, user) that delete data
+// or take access away. Whole words only, so `documents.deleted` (a list of the
+// trash) is a read.
+const DESTRUCTIVE_WORDS = new Set(['delete', 'revoke', 'remove', 'suspend'])
+
+function isDestructive(action: string): boolean {
+    const lower = action.toLowerCase()
+    if (lower === 'empty_trash') return true
+    return lower.split('_').some((word) => DESTRUCTIVE_WORDS.has(word))
 }
 
 /** Accept the method as written in Outline's docs (`/api/users.list`) too. */
@@ -54,15 +66,20 @@ function checkOptions(method: string, opts: ApiOptions): void {
         )
     }
 
-    // `documents.delete`, `documents.permanent_delete`, `shares.revoke`, ...,
-    // and `documents.empty_trash`, which deletes everything in the trash for
-    // good. Case-insensitive, as Outline's router matches method names.
+    // `documents.delete`, `documents.permanent_delete`, `shares.revoke`,
+    // `collections.remove_user`, `users.suspend`, and `documents.empty_trash`,
+    // which deletes everything in the trash for good. Case-insensitive, as
+    // Outline's router matches method names.
     const action = method.slice(method.lastIndexOf('.') + 1)
-    if (/delete|revoke|empty_trash/i.test(action) && !opts.confirm) {
+    if (isDestructive(action) && !opts.confirm) {
+        const example =
+            action.toLowerCase() === 'empty_trash'
+                ? `Re-run with --confirm: ol api ${method} --confirm`
+                : `Re-run with --confirm, e.g. ol api ${method} --data '{"id": "<id>"}' --confirm`
         throw new CliError(
             'CONFIRMATION_REQUIRED',
-            `${method} deletes or revokes data and requires confirmation.`,
-            ['Use --confirm flag to proceed'],
+            `${method} deletes data or removes access, and requires confirmation.`,
+            [example],
         )
     }
 }
@@ -72,12 +89,12 @@ async function readBodyFile(path: string): Promise<string> {
         return await readFile(path, 'utf-8')
     } catch (error) {
         const code = error instanceof Error && 'code' in error ? String(error.code) : undefined
-        if (code === 'ENOENT' || code === 'EISDIR') {
+        if (code === 'ENOENT') {
             throw new CliError('FILE_NOT_FOUND', `File not found: ${path}`, [
                 'Pass the path of an existing JSON file',
             ])
         }
-        // The code (EACCES, ENOTDIR, ...) only: nothing of the file's contents.
+        // The code (EACCES, EISDIR, ...) only: nothing of the file's contents.
         throw new CliError(
             'FILE_READ_FAILED',
             `Could not read file: ${path}${code ? ` (${code})` : ''}`,
@@ -161,6 +178,27 @@ function printResult(data: unknown, opts: ApiOptions): void {
     console.log(formatJson(value))
 }
 
+function toRequestError(method: string, error: unknown): unknown {
+    if (error instanceof BaseCliError || !(error instanceof Error)) return error
+    // From parsing the response: the parser's message quotes the start of the
+    // body, which may be a file's contents.
+    if (error instanceof SyntaxError) {
+        return new CliError('API_REQUEST_FAILED', `${method} did not return JSON.`, [
+            'ol api prints JSON responses only; this method may answer with a file or a redirect',
+            `Outline API reference: ${API_REFERENCE}`,
+        ])
+    }
+    // `fetch` rejects with a TypeError when it can't reach the instance.
+    if (error instanceof TypeError) {
+        return new CliError('API_REQUEST_FAILED', error.message, [
+            'Check the Outline URL (ol auth status) and your network connection',
+        ])
+    }
+    return new CliError('API_REQUEST_FAILED', error.message, [
+        `Outline API reference: ${API_REFERENCE}`,
+    ])
+}
+
 export function registerApiCommand(program: Command): void {
     program
         .command('api <method>')
@@ -171,9 +209,10 @@ export function registerApiCommand(program: Command): void {
         .option('--raw', 'Print a text result as plain text (e.g. documents.export)')
         .option('--json', 'Output JSON (the default), with errors as JSON too')
         .option('--ndjson', 'Output NDJSON: one line per item of a list')
+        .option('--full', 'Accepted for consistency: the data is always printed in full')
         .option(
             '--confirm',
-            'Confirm a method that deletes or revokes data (incl. documents.empty_trash)',
+            'Confirm a method that deletes data or removes access (delete, revoke, remove, suspend, empty_trash)',
         )
         .addHelpText(
             'after',
@@ -190,16 +229,13 @@ Methods and their parameters: ${API_REFERENCE}`,
             checkOptions(method, opts)
             const body = await readBody(opts)
 
-            let result: Awaited<ReturnType<typeof apiRequest<unknown>>>
+            let result: PaginatedResult<unknown>
             try {
                 // Not in `API_SPINNER_CONFIG`: any method can come through
                 // here, so it gets the generic spinner.
-                result = await apiRequest<unknown>(method, body)
+                result = await apiRequest<unknown>(method, body, { allowNoContent: true })
             } catch (error) {
-                if (error instanceof BaseCliError || !(error instanceof Error)) throw error
-                throw new CliError('API_REQUEST_FAILED', error.message, [
-                    `Outline API reference: ${API_REFERENCE}`,
-                ])
+                throw toRequestError(method, error)
             }
 
             printResult(result.data, opts)

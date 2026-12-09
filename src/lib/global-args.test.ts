@@ -45,6 +45,26 @@ describe('getRequestedUserRef', () => {
         expect(getRequestedUserRef()).toBe('bob')
     })
 
+    it('takes the last root --user', () => {
+        setArgv('--user', 'ada', '--user', 'bob', 'document', 'list')
+        expect(getRequestedUserRef()).toBe('bob')
+    })
+
+    it('keeps an earlier --user when a later root --user has no value', () => {
+        setArgv('--user', 'bob', '--user=', 'document', 'list')
+        expect(getRequestedUserRef()).toBe('bob')
+    })
+
+    it('stops reading at --', () => {
+        setArgv('--', '--user', 'bob', 'document', 'list')
+        expect(getRequestedUserRef()).toBeUndefined()
+    })
+
+    it('does not take -- as the value of --user', () => {
+        setArgv('--user', '--', 'document', 'list')
+        expect(getRequestedUserRef()).toBeUndefined()
+    })
+
     it('ignores a --user that only appears after the command', () => {
         setArgv('api', 'users.list', '--file', '--user=ada')
         expect(getRequestedUserRef()).toBeUndefined()
@@ -102,6 +122,22 @@ describe('validateRootUserFlag', () => {
                 COMMANDS,
             ),
         ).toThrow(expect.objectContaining({ code: 'INVALID_USER_FLAG' }))
+    })
+
+    it('passes when a later empty --user= follows a valid one', () => {
+        expect(() =>
+            validateRootUserFlag(['--user', 'bob', '--user=', 'document', 'list'], COMMANDS),
+        ).not.toThrow()
+    })
+
+    it('is silent for a --user after --', () => {
+        expect(() => validateRootUserFlag(['--', '--user'], COMMANDS)).not.toThrow()
+    })
+
+    it('errors when --user is followed by --', () => {
+        expect(() => validateRootUserFlag(['--user', '--', 'document'], COMMANDS)).toThrow(
+            expect.objectContaining({ code: 'INVALID_USER_FLAG' }),
+        )
     })
 
     it('errors when the value is a command name (forgotten value)', () => {

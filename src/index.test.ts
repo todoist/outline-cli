@@ -215,6 +215,25 @@ describe('ol api through the entrypoint', () => {
         expect(stderr).not.toHaveBeenCalled()
     })
 
+    it('--json: a response that is not JSON is reported without quoting it', async () => {
+        await signInWithToken((res) => {
+            res.writeHead(200, { 'content-type': 'text/plain' })
+            res.end('top secret file contents')
+        })
+
+        const code = await runCli('api', 'attachments.redirect', '--data', '{"id": "a"}', '--json')
+
+        expect(code).toBe(1)
+        expect(log).not.toHaveBeenCalled()
+        expect(lines(stderr).join('\n')).not.toContain('secret')
+        expect(JSON.parse(lines(stderr)[0])).toMatchObject({
+            error: {
+                code: 'API_REQUEST_FAILED',
+                message: 'attachments.redirect did not return JSON.',
+            },
+        })
+    })
+
     it('documents.empty_trash without --confirm exits 1 before any request', async () => {
         const instance = await signInWithToken(json(200, { success: true }))
 

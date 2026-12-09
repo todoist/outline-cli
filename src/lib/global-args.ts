@@ -15,7 +15,8 @@ type RootUserFlag = { present: boolean; value?: string }
  * `stripUserFlag` uses. A later token that looks like the flag (a `--file`
  * value of `--user=bob`, a subcommand argument) is never the account selector,
  * so it can't send the request to another account. The last root `--user`
- * wins; `value` is `undefined` for a value-less flag.
+ * with a value wins, and a value-less one (`--user`, `--user=`) leaves an
+ * earlier value in place; `value` is `undefined` when no root `--user` has one.
  */
 function readRootUserFlag(argv: string[]): RootUserFlag {
     const flag: RootUserFlag = { present: false }
@@ -26,11 +27,13 @@ function readRootUserFlag(argv: string[]): RootUserFlag {
             const next = argv[i + 1]
             const hasValue = next !== undefined && next !== '--' && !next.startsWith('-')
             flag.present = true
-            flag.value = hasValue ? next : undefined
-            if (hasValue) i++
+            if (hasValue) {
+                flag.value = next
+                i++
+            }
         } else if (arg.startsWith('--user=')) {
             flag.present = true
-            flag.value = arg.slice('--user='.length) || undefined
+            flag.value = arg.slice('--user='.length) || flag.value
         }
     }
     return flag

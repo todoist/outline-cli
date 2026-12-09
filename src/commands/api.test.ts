@@ -23,6 +23,9 @@ vi.mock('../lib/api.js', () => ({
     apiRequest: vi.fn(),
 }))
 
+// Every call lets the method answer 204 No Content (e.g. `shares.info`).
+const NO_CONTENT = { allowNoContent: true }
+
 const TMP = join(tmpdir(), `ol-api-test-${process.pid}`)
 
 const users = [
@@ -68,10 +71,14 @@ describe('api command', () => {
 
             await run('users.list', '--data', '{"limit": 10, "filter": "active"}')
 
-            expect(apiRequest).toHaveBeenCalledWith('users.list', {
-                limit: 10,
-                filter: 'active',
-            })
+            expect(apiRequest).toHaveBeenCalledWith(
+                'users.list',
+                {
+                    limit: 10,
+                    filter: 'active',
+                },
+                NO_CONTENT,
+            )
             expect(JSON.parse(lines(log).join('\n'))).toEqual(users)
         })
 
@@ -81,7 +88,7 @@ describe('api command', () => {
 
             await run('auth.info')
 
-            expect(apiRequest).toHaveBeenCalledWith('auth.info', {})
+            expect(apiRequest).toHaveBeenCalledWith('auth.info', {}, NO_CONTENT)
             expect(JSON.parse(lines(log).join('\n'))).toEqual({ user: { id: 'user-1' } })
         })
 
@@ -93,10 +100,14 @@ describe('api command', () => {
 
             await run('shares.create', '--file', file)
 
-            expect(apiRequest).toHaveBeenCalledWith('shares.create', {
-                documentId: 'doc-1',
-                published: true,
-            })
+            expect(apiRequest).toHaveBeenCalledWith(
+                'shares.create',
+                {
+                    documentId: 'doc-1',
+                    published: true,
+                },
+                NO_CONTENT,
+            )
             expect(JSON.parse(lines(log).join('\n'))).toEqual({ id: 'share-1', published: true })
         })
 
@@ -107,7 +118,11 @@ describe('api command', () => {
 
             await run('revisions.list', '--stdin')
 
-            expect(apiRequest).toHaveBeenCalledWith('revisions.list', { documentId: 'doc-1' })
+            expect(apiRequest).toHaveBeenCalledWith(
+                'revisions.list',
+                { documentId: 'doc-1' },
+                NO_CONTENT,
+            )
         })
 
         it.each([['/api/users.list'], ['api/users.list'], ['/users.list']])(
@@ -118,7 +133,7 @@ describe('api command', () => {
 
                 await run(method)
 
-                expect(apiRequest).toHaveBeenCalledWith('users.list', {})
+                expect(apiRequest).toHaveBeenCalledWith('users.list', {}, NO_CONTENT)
             },
         )
 
@@ -128,10 +143,14 @@ describe('api command', () => {
 
             await run('collections.add_user', '--data', '{"id": "col-1", "userId": "user-1"}')
 
-            expect(apiRequest).toHaveBeenCalledWith('collections.add_user', {
-                id: 'col-1',
-                userId: 'user-1',
-            })
+            expect(apiRequest).toHaveBeenCalledWith(
+                'collections.add_user',
+                {
+                    id: 'col-1',
+                    userId: 'user-1',
+                },
+                NO_CONTENT,
+            )
         })
     })
 
@@ -314,6 +333,16 @@ describe('api command', () => {
             expect(apiRequest).not.toHaveBeenCalled()
         })
 
+        it('fails with FILE_READ_FAILED, not FILE_NOT_FOUND, for a --file that is a directory', async () => {
+            const apiRequest = await mockApi()
+
+            await expect(run('users.list', '--file', TMP)).rejects.toMatchObject({
+                code: 'FILE_READ_FAILED',
+                message: `Could not read file: ${TMP} (EISDIR)`,
+            })
+            expect(apiRequest).not.toHaveBeenCalled()
+        })
+
         it('fails with STDIN_IS_TTY when --stdin has nothing piped in', async () => {
             const apiRequest = await mockApi()
             mockStdin('', { isTTY: true })
@@ -346,15 +375,56 @@ describe('api command', () => {
             ['shares.revoke'],
             ['documents.empty_trash'],
             ['documents.EMPTY_TRASH'],
+            ['users.suspend'],
+            ['collections.remove_user'],
+            ['groups.remove_user'],
+            ['collections.remove_group'],
         ])('%s without --confirm fails with CONFIRMATION_REQUIRED', async (method) => {
             const apiRequest = await mockApi()
 
             await expect(run(method, '--data', '{"id": "doc-1"}')).rejects.toMatchObject({
                 code: 'CONFIRMATION_REQUIRED',
-                message: `${method} deletes or revokes data and requires confirmation.`,
+                message: `${method} deletes data or removes access, and requires confirmation.`,
             })
             expect(apiRequest).not.toHaveBeenCalled()
         })
+
+        it('gives a command to re-run with --confirm', async () => {
+            await expect(run('shares.revoke', '--data', '{"id": "id-1"}')).rejects.toMatchObject({
+                hints: [
+                    `Re-run with --confirm, e.g. ol api shares.revoke --data '{"id": "<id>"}' --confirm`,
+                ],
+            })
+            await expect(run('documents.empty_trash')).rejects.toMatchObject({
+                hints: ['Re-run with --confirm: ol api documents.empty_trash --confirm'],
+            })
+        })
+
+        it('checks --confirm before reading the body', async () => {
+            const apiRequest = await mockApi()
+
+            await expect(
+                run('documents.delete', '--file', join(TMP, 'missing.json')),
+            ).rejects.toMatchObject({ code: 'CONFIRMATION_REQUIRED' })
+
+            mockStdin('', { isTTY: true })
+            await expect(run('documents.delete', '--stdin')).rejects.toMatchObject({
+                code: 'CONFIRMATION_REQUIRED',
+            })
+            expect(apiRequest).not.toHaveBeenCalled()
+        })
+
+        it.each([['documents.deleted'], ['users.list'], ['groups.memberships']])(
+            '%s does not need --confirm',
+            async (method) => {
+                const apiRequest = await mockApi()
+                apiRequest.mockResolvedValue({ data: [] })
+
+                await run(method)
+
+                expect(apiRequest).toHaveBeenCalledWith(method, {}, NO_CONTENT)
+            },
+        )
 
         it('documents.empty_trash with no body still needs --confirm', async () => {
             const apiRequest = await mockApi()
@@ -373,7 +443,7 @@ describe('api command', () => {
 
                 await run(method, '--data', '{"id": "id-1"}', '--confirm')
 
-                expect(apiRequest).toHaveBeenCalledWith(method, { id: 'id-1' })
+                expect(apiRequest).toHaveBeenCalledWith(method, { id: 'id-1' }, NO_CONTENT)
             },
         )
 
@@ -383,7 +453,7 @@ describe('api command', () => {
 
             await run('documents.empty_trash', '--confirm')
 
-            expect(apiRequest).toHaveBeenCalledWith('documents.empty_trash', {})
+            expect(apiRequest).toHaveBeenCalledWith('documents.empty_trash', {}, NO_CONTENT)
             expect(lines(log)).toEqual(['null'])
         })
     })
@@ -433,6 +503,15 @@ describe('api command', () => {
             await run('users.list', '--ndjson')
 
             expect(log).not.toHaveBeenCalled()
+        })
+
+        it('accepts --full: the data is always printed in full', async () => {
+            const apiRequest = await mockApi()
+            apiRequest.mockResolvedValue({ data: users })
+
+            await run('users.list', '--json', '--full')
+
+            expect(JSON.parse(lines(log).join('\n'))).toEqual(users)
         })
 
         it('--raw prints a string result as plain text', async () => {
@@ -523,6 +602,40 @@ describe('api command', () => {
                     message: 'API error: Resource not found',
                     hints: ['Outline API reference: https://www.getoutline.com/developers'],
                 },
+            })
+        })
+
+        it('reports a response that is not JSON without quoting it', async () => {
+            const apiRequest = await mockApi()
+            apiRequest.mockRejectedValue(
+                new SyntaxError('Unexpected token \'o\', "top secret "... is not valid JSON'),
+            )
+
+            const err = await run('attachments.redirect', '--data', '{"id": "a"}').catch(
+                (e: unknown) => e,
+            )
+
+            expect(err).toBeInstanceOf(BaseCliError)
+            expect(JSON.parse(formatErrorJson(err as BaseCliError))).toEqual({
+                error: {
+                    code: 'API_REQUEST_FAILED',
+                    message: 'attachments.redirect did not return JSON.',
+                    hints: [
+                        'ol api prints JSON responses only; this method may answer with a file or a redirect',
+                        'Outline API reference: https://www.getoutline.com/developers',
+                    ],
+                },
+            })
+        })
+
+        it('points a failure to connect at the instance URL, not the API reference', async () => {
+            const apiRequest = await mockApi()
+            apiRequest.mockRejectedValue(new TypeError('fetch failed'))
+
+            await expect(run('users.list')).rejects.toMatchObject({
+                code: 'API_REQUEST_FAILED',
+                message: 'fetch failed',
+                hints: ['Check the Outline URL (ol auth status) and your network connection'],
             })
         })
 

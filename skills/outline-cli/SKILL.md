@@ -111,10 +111,10 @@ ol api shares.create --file ./share.json              # Body from a file
 echo '{"documentId": "<doc-id>"}' | ol api revisions.list --stdin   # Body from stdin
 ol api users.list --ndjson                            # One line per item of a list
 ol api documents.export --data '{"id": "<doc-id>"}' --raw  # A text result as plain text, not a JSON string
-ol api shares.revoke --data '{"id": "<id>"}' --confirm      # Methods with "delete" or "revoke" in the name need --confirm
+ol api shares.revoke --data '{"id": "<id>"}' --confirm      # Methods that delete, revoke, remove or suspend need --confirm
 ol api documents.empty_trash --confirm                # So does emptying the trash
 ```
-Use it for endpoints with no command; prefer the commands above when one exists (they resolve references and trim the output). The method is `<resource>.<method>` (`/api/users.list` works too), and parameters are Outline's (https://www.getoutline.com/developers), passed through unchanged: document and collection IDs must be IDs, not names. Output is the response's `data` only, `null` when it has none; when the response's `total` shows more results, a hint on stderr gives the next `offset` to add to the body. A failed call errors with `API_REQUEST_FAILED` (JSON under `--json`); a bad method with `INVALID_API_METHOD`, a body that is empty or not a JSON object with `INVALID_JSON`, a `--file` that cannot be read with `FILE_NOT_FOUND` or `FILE_READ_FAILED`.
+Use it for endpoints with no command; prefer the commands above when one exists (they resolve references and trim the output). The method is `<resource>.<method>` (`/api/users.list` works too), and parameters are Outline's (https://www.getoutline.com/developers), passed through unchanged: document and collection IDs must be IDs, not names. Output is the response's `data` only, always as JSON with every field (`--full` changes nothing), `null` when it has none; when the response's `total` shows more results, a hint on stderr gives the next `offset` to add to the body. A failed call errors with `API_REQUEST_FAILED` (JSON under `--json`); a bad method with `INVALID_API_METHOD`, a body that is empty or not a JSON object with `INVALID_JSON`, a `--file` that cannot be read with `FILE_NOT_FOUND` or `FILE_READ_FAILED`. A method that answers with something other than JSON (a file, a redirect) fails with `API_REQUEST_FAILED`.
 
 ### Authentication
 ```bash
