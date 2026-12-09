@@ -166,10 +166,9 @@ describe('uploadAttachment', () => {
     async function posted(): Promise<{ url: string; contentType: string; text: string }> {
         const [url, multipart] = apiMocks.postUpload.mock.calls[0] as [string, MultipartBody]
         expect(multipart).toBeInstanceOf(MultipartBody)
-        const body = multipart.body as Blob
-        const text = await body.text()
         // A `Blob` has a known length: a presigned S3 POST rejects a chunked body.
-        expect(body.size).toBe(Buffer.byteLength(text))
+        expect(multipart.body).toBeInstanceOf(Blob)
+        const text = await (multipart.body as Blob).text()
         return { url, contentType: multipart.contentType, text }
     }
 
@@ -200,6 +199,30 @@ describe('uploadAttachment', () => {
         expect(text).toContain('name="sig"\r\n\r\nsigned\r\n')
         expect(text).toContain('filename="note.txt"\r\nContent-Type: text/plain\r\n\r\nhello\r\n')
         expect(result).toMatchObject({ id: ID, name: 'note.txt', size: 5 })
+    })
+
+    it('posts just the file when Outline sends no form fields', async () => {
+        apiMocks.apiRequest.mockResolvedValueOnce({
+            data: { mode: 'post', uploadUrl: '/api/files.create', attachment: attachment() },
+        })
+        apiMocks.postUpload.mockResolvedValueOnce(undefined)
+
+        const { uploadAttachment } = await import('./attachments.js')
+        await uploadAttachment({ filePath: file, documentId: DOC_ID })
+
+        const { contentType, text } = await posted()
+        const boundary = contentType.split('boundary=')[1]
+        expect(text).toBe(
+            [
+                `--${boundary}`,
+                'Content-Disposition: form-data; name="file"; filename="note.txt"',
+                'Content-Type: text/plain',
+                '',
+                'hello',
+                `--${boundary}--`,
+                '',
+            ].join('\r\n'),
+        )
     })
 
     // A presigned S3 POST ignores any field after the file, so the file goes last.
