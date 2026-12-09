@@ -1,19 +1,12 @@
-import { randomUUID } from 'node:crypto'
 import { createWriteStream, openAsBlob } from 'node:fs'
 import { lstat, mkdir, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
-import type { FetchResponse } from '@todoist/sdk-core'
+import { createMultipartBody, type FetchResponse, toFilePart } from '@todoist/sdk-core'
 import { type Tokens, marked } from 'marked'
-import {
-    type AuthorizedFetchResult,
-    apiRequest,
-    authorizedDownload,
-    authorizedFetch,
-    toApiError,
-} from './api.js'
+import { apiRequest, authorizedDownload, postUpload, putUpload } from './api.js'
 import { CliError } from './errors.js'
 import { withSpinner } from './spinner.js'
 
@@ -160,53 +153,6 @@ export function extractLinkedAttachments(markdown: string): LinkedAttachment[] {
     return result
 }
 
-/** Escape a multipart header value the way browsers do (WHATWG HTML form encoding). */
-function escapeMultipartValue(value: string): string {
-    return value.replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/"/g, '%22')
-}
-
-/**
- * Encode form fields plus one file as a `multipart/form-data` body.
- *
- * The body is a `Blob` rather than a `FormData` because requests go through
- * undici's own `fetch` (see `src/transport/outline-fetch.ts`), which does not
- * accept Node's global `FormData` and would send it as the string
- * `[object FormData]`. A `Blob` assembled from the file's lazy `Blob` is
- * accepted by both `fetch` implementations, keeps a known `Content-Length`
- * (presigned S3 POSTs reject chunked bodies), and is never read into memory.
- */
-export function buildMultipartBody(
-    fields: Record<string, string>,
-    file: { field: string; name: string; contentType: string; blob: Blob },
-): { body: Blob; contentType: string } {
-    const boundary = `----olFormBoundary${randomUUID().replace(/-/g, '')}`
-    const parts: (string | Blob)[] = []
-    for (const [key, value] of Object.entries(fields)) {
-        parts.push(
-            `--${boundary}\r\nContent-Disposition: form-data; name="${escapeMultipartValue(key)}"\r\n\r\n${value}\r\n`,
-        )
-    }
-    parts.push(
-        `--${boundary}\r\nContent-Disposition: form-data; name="${escapeMultipartValue(file.field)}"; filename="${escapeMultipartValue(file.name)}"\r\nContent-Type: ${file.contentType}\r\n\r\n`,
-        file.blob,
-        `\r\n--${boundary}--\r\n`,
-    )
-    return { body: new Blob(parts), contentType: `multipart/form-data; boundary=${boundary}` }
-}
-
-/**
- * Error for a failed transfer to third-party storage (S3 and compatibles),
- * which answers with an XML error body rather than Outline's JSON.
- */
-async function toStorageError(res: FetchResponse): Promise<Error> {
-    let detail = ''
-    try {
-        detail = (await res.text()).match(/<Message>([^<]*)<\/Message>/)?.[1]?.trim() ?? ''
-    } catch {}
-    const status = `${res.status} ${res.statusText}`.trim()
-    return new Error(`Storage error: ${status}${detail ? ` (${detail})` : ''}`)
-}
-
 export type UploadOptions = {
     filePath: string
     documentId: string
@@ -245,33 +191,26 @@ export async function uploadAttachment(opts: UploadOptions): Promise<Attachment>
 
     try {
         await withSpinner({ text: 'Uploading file...', color: 'green' }, async () => {
+            // A lazy `Blob`: the file is read as it is sent, never into memory.
             const blob = await openAsBlob(opts.filePath, { type: contentType })
-            let result: AuthorizedFetchResult
             if (data.mode === 'put') {
                 if (!data.url) throw new Error('Outline did not return an upload URL')
-                result = await authorizedFetch(data.url, {
-                    method: 'PUT',
+                await putUpload(data.url, {
                     headers: { 'Content-Type': contentType, ...data.headers },
                     body: blob,
                 })
             } else {
                 if (!data.uploadUrl) throw new Error('Outline did not return an upload URL')
-                const multipart = buildMultipartBody(data.form ?? {}, {
-                    field: 'file',
-                    name,
-                    contentType,
-                    blob,
-                })
-                result = await authorizedFetch(data.uploadUrl, {
-                    method: 'POST',
-                    headers: { 'Content-Type': multipart.contentType },
-                    body: multipart.body,
-                })
-            }
-            if (!result.response.ok) {
-                throw result.onInstance
-                    ? await toApiError(result.response)
-                    : await toStorageError(result.response)
+                // The form fields go before the file, as a presigned S3 POST
+                // ignores any field after it. The body is a `Blob`, so it has a
+                // known length: S3 rejects a chunked one.
+                await postUpload(
+                    data.uploadUrl,
+                    createMultipartBody({
+                        file: toFilePart(blob, { fileName: name, contentType }),
+                        fields: data.form,
+                    }),
+                )
             }
         })
     } catch (error) {
