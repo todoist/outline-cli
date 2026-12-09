@@ -10,8 +10,8 @@ const authMocks = vi.hoisted(() => ({
 
 vi.mock('./auth.js', () => authMocks)
 
-vi.mock('../transport/fetch-with-retry.js', () => ({
-    fetchWithRetry: vi.fn(),
+vi.mock('../transport/outline-fetch.js', () => ({
+    outlineFetch: vi.fn(),
 }))
 
 describe('apiRequest', () => {
@@ -30,31 +30,28 @@ describe('apiRequest', () => {
         vi.unstubAllEnvs()
     })
 
-    it('uses fetchWithRetry for API requests', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+    it('sends API requests through outlineFetch', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(
             okResponse({ data: { id: '123' } }),
         )
 
         const { apiRequest } = await import('./api.js')
         await apiRequest('documents.info', { id: 'abc' })
 
-        expect(fetchWithRetry).toHaveBeenCalledWith({
-            url: 'https://test.outline.com/api/documents.info',
-            options: {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: 'Bearer test-token',
-                },
-                body: JSON.stringify({ id: 'abc' }),
+        expect(outlineFetch).toHaveBeenCalledWith('https://test.outline.com/api/documents.info', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: 'Bearer test-token',
             },
+            body: JSON.stringify({ id: 'abc' }),
         })
     })
 
     it('returns data and pagination', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(
             okResponse({ data: [{ id: '1' }], pagination: { offset: 0, limit: 25 } }),
         )
 
@@ -66,8 +63,8 @@ describe('apiRequest', () => {
     })
 
     it('throws on non-ok response with API message', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(
             errResponse(500, 'Internal Server Error', {
                 error: 'server_error',
                 message: 'Server exploded',
@@ -87,8 +84,8 @@ describe('apiRequest', () => {
                 throw new Error('not json')
             },
         }
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(mockResponse)
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(mockResponse)
 
         const { apiRequest } = await import('./api.js')
         await expect(apiRequest('documents.list')).rejects.toThrow(
@@ -97,8 +94,8 @@ describe('apiRequest', () => {
     })
 
     it('force-refreshes and retries once when a managed token gets a 401', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        const f = fetchWithRetry as ReturnType<typeof vi.fn>
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        const f = outlineFetch as ReturnType<typeof vi.fn>
         f.mockResolvedValueOnce(errResponse(401, 'Unauthorized'))
         f.mockResolvedValueOnce(okResponse({ data: { id: 'ok' } }))
         authMocks.reactiveRefresh.mockResolvedValueOnce(true)
@@ -112,13 +109,13 @@ describe('apiRequest', () => {
         expect(result.data).toEqual({ id: 'ok' })
         expect(authMocks.reactiveRefresh).toHaveBeenCalledTimes(1)
         expect(f).toHaveBeenCalledTimes(2)
-        const retryHeaders = f.mock.calls[1][0].options.headers as Record<string, string>
+        const retryHeaders = f.mock.calls[1][1].headers as Record<string, string>
         expect(retryHeaders.Authorization).toBe('Bearer rotated-token')
     })
 
     it('proactively refreshes a managed token and uses the rotated token (no extra store read)', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        const f = fetchWithRetry as ReturnType<typeof vi.fn>
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        const f = outlineFetch as ReturnType<typeof vi.fn>
         f.mockResolvedValue(okResponse({ data: {} }))
         authMocks.proactiveRefresh.mockResolvedValueOnce('rotated-proactive')
 
@@ -128,13 +125,13 @@ describe('apiRequest', () => {
         expect(authMocks.proactiveRefresh).toHaveBeenCalledTimes(1)
         // The proactive token is reused — no fallback read of getApiToken.
         expect(authMocks.getApiToken).not.toHaveBeenCalled()
-        const headers = f.mock.calls[0][0].options.headers as Record<string, string>
+        const headers = f.mock.calls[0][1].headers as Record<string, string>
         expect(headers.Authorization).toBe('Bearer rotated-proactive')
     })
 
     it('authorizedFetch sends the bearer token to paths on the instance', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        const f = fetchWithRetry as ReturnType<typeof vi.fn>
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        const f = outlineFetch as ReturnType<typeof vi.fn>
         f.mockResolvedValue(new Response(null, { status: 302, headers: { location: '/x' } }))
 
         const { authorizedFetch } = await import('./api.js')
@@ -146,32 +143,29 @@ describe('apiRequest', () => {
         expect(result.url).toBe('https://test.outline.com/api/attachments.redirect?id=1')
         expect(result.onInstance).toBe(true)
         expect(result.response.status).toBe(302)
-        expect(f).toHaveBeenCalledWith({
-            url: 'https://test.outline.com/api/attachments.redirect?id=1',
-            options: {
-                method: 'GET',
-                headers: { Authorization: 'Bearer test-token' },
-                redirect: 'manual',
-            },
+        expect(f).toHaveBeenCalledWith('https://test.outline.com/api/attachments.redirect?id=1', {
+            method: 'GET',
+            headers: { Authorization: 'Bearer test-token' },
+            redirect: 'manual',
         })
     })
 
     it('authorizedFetch keeps a sub-path in the base URL, like apiRequest', async () => {
         authMocks.getRequestContext.mockResolvedValue({ baseUrl: 'https://example.com/wiki' })
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        const f = fetchWithRetry as ReturnType<typeof vi.fn>
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        const f = outlineFetch as ReturnType<typeof vi.fn>
         f.mockResolvedValue(new Response('ok'))
 
         const { authorizedFetch } = await import('./api.js')
         const result = await authorizedFetch('/api/files.create', { method: 'POST' })
 
-        expect(f.mock.calls[0][0].url).toBe('https://example.com/wiki/api/files.create')
+        expect(f.mock.calls[0][0]).toBe('https://example.com/wiki/api/files.create')
         expect(result.onInstance).toBe(true)
     })
 
     it('authorizedFetch never sends the token to another origin', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        const f = fetchWithRetry as ReturnType<typeof vi.fn>
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        const f = outlineFetch as ReturnType<typeof vi.fn>
         f.mockResolvedValue(new Response(null, { status: 401 }))
         const body = new Blob(['x'])
 
@@ -183,7 +177,7 @@ describe('apiRequest', () => {
         })
 
         expect(f).toHaveBeenCalledTimes(1)
-        expect(f.mock.calls[0][0].options).toEqual({
+        expect(f.mock.calls[0][1]).toEqual({
             method: 'POST',
             headers: { 'Content-Type': 'multipart/form-data; boundary=b' },
             body,
@@ -194,8 +188,8 @@ describe('apiRequest', () => {
     })
 
     it('authorizedFetch refreshes and retries once on a 401 from the instance', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        const f = fetchWithRetry as ReturnType<typeof vi.fn>
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        const f = outlineFetch as ReturnType<typeof vi.fn>
         f.mockResolvedValueOnce(errResponse(401, 'Unauthorized'))
         f.mockResolvedValueOnce(new Response('ok'))
         authMocks.reactiveRefresh.mockResolvedValueOnce(true)
@@ -207,14 +201,14 @@ describe('apiRequest', () => {
         const { response } = await authorizedFetch('/api/files.create', { method: 'POST' })
 
         expect(response.ok).toBe(true)
-        const retryHeaders = f.mock.calls[1][0].options.headers as Record<string, string>
+        const retryHeaders = f.mock.calls[1][1].headers as Record<string, string>
         expect(retryHeaders.Authorization).toBe('Bearer rotated-token')
     })
 
     it('does not refresh when OUTLINE_API_TOKEN is set (unmanaged token)', async () => {
         vi.stubEnv('OUTLINE_API_TOKEN', 'env-tok')
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(okResponse({ data: {} }))
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(okResponse({ data: {} }))
 
         const { apiRequest } = await import('./api.js')
         await apiRequest('documents.list')

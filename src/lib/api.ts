@@ -1,4 +1,5 @@
-import { fetchWithRetry } from '../transport/fetch-with-retry.js'
+import type { FetchResponse } from '@todoist/sdk-core'
+import { outlineFetch } from '../transport/outline-fetch.js'
 import { TOKEN_ENV_VAR } from './auth-constants.js'
 import { getApiToken, getRequestContext, proactiveRefresh, reactiveRefresh } from './auth.js'
 import { type SpinnerOptions, withSpinner } from './spinner.js'
@@ -119,8 +120,8 @@ async function resolveTarget(overrides: ApiRequestOverrides): Promise<Authorized
  */
 async function sendWithAuth(
     target: AuthorizedTarget,
-    send: (token: string) => Promise<Response>,
-): Promise<Response> {
+    send: (token: string) => Promise<FetchResponse>,
+): Promise<FetchResponse> {
     let res = await send(target.token)
     if (res.status === 401 && target.managed && (await reactiveRefresh(target.handshake))) {
         res = await send(await getApiToken())
@@ -132,7 +133,7 @@ async function sendWithAuth(
  * Build the error thrown for a failed Outline API response, preferring the
  * message from Outline's JSON error body.
  */
-export async function toApiError(res: Response): Promise<Error> {
+export async function toApiError(res: FetchResponse): Promise<Error> {
     let message = `API error: ${res.status} ${res.statusText}`
     try {
         const err = (await res.json()) as ApiError
@@ -152,16 +153,13 @@ async function rawApiRequest<T>(
     const target = await resolveTarget(overrides)
 
     const res = await sendWithAuth(target, (token) =>
-        fetchWithRetry({
-            url: `${target.baseUrl}/api/${path}`,
-            options: {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify(body),
+        outlineFetch(`${target.baseUrl}/api/${path}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
             },
+            body: JSON.stringify(body),
         }),
     )
 
@@ -179,7 +177,7 @@ export type AuthorizedFetchInit = {
 }
 
 export type AuthorizedFetchResult = {
-    response: Response
+    response: FetchResponse
     /** Absolute URL the request went to. */
     url: string
     /** Whether that URL is on the Outline instance (and so carried the token). */
@@ -206,17 +204,14 @@ export async function authorizedFetch(
     const onInstance = resolved.origin === new URL(target.baseUrl).origin
 
     const send = (token?: string) =>
-        fetchWithRetry({
-            url: resolved.toString(),
-            options: {
-                method: init.method,
-                headers: {
-                    ...init.headers,
-                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                },
-                ...(init.body === undefined ? {} : { body: init.body }),
-                ...(init.redirect ? { redirect: init.redirect } : {}),
+        outlineFetch(resolved.toString(), {
+            method: init.method,
+            headers: {
+                ...init.headers,
+                ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
+            ...(init.body === undefined ? {} : { body: init.body }),
+            ...(init.redirect ? { redirect: init.redirect } : {}),
         })
 
     const response = onInstance ? await sendWithAuth(target, send) : await send()

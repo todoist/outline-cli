@@ -1,5 +1,6 @@
 import { type MigrateAuthResult, migrateLegacyAuth } from '@todoist/cli-core/auth'
-import { fetchWithRetry } from '../transport/fetch-with-retry.js'
+import { withTimeout } from '@todoist/sdk-core'
+import { outlineFetch } from '../transport/outline-fetch.js'
 import {
     LEGACY_CLEAR_PAYLOAD,
     LEGACY_KEYRING_ACCOUNT,
@@ -40,22 +41,18 @@ type AuthInfoResponse = {
 async function identifyOutlineAccount(token: string): Promise<OutlineAccount> {
     const config = await getConfig()
     const baseUrl = (config.base_url ?? DEFAULT_BASE_URL).replace(/\/$/, '')
-    const res = await fetchWithRetry({
-        url: `${baseUrl}/api/auth.info`,
-        options: {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({}),
-            timeout: IDENTIFY_TIMEOUT_MS,
+    const res = await withTimeout(outlineFetch, IDENTIFY_TIMEOUT_MS)(`${baseUrl}/api/auth.info`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
         },
+        body: JSON.stringify({}),
     })
     if (!res.ok) {
         throw new Error(`auth.info failed: ${res.status} ${res.statusText}`)
     }
-    const json: AuthInfoResponse = await res.json()
+    const json = (await res.json()) as AuthInfoResponse
     return makeOutlineAccount({
         id: json.data.user.id,
         label: json.data.user.name,
