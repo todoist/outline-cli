@@ -125,8 +125,8 @@ async function resolveClientId(flags: Record<string, unknown>): Promise<string> 
  * otherwise use the bare global `fetch`. Both pass the URL as a string, and
  * undici's `Response` passes oauth4webapi's check for a `Response`.
  */
-const oauthFetch = ((input: string | URL, init?: RequestInit) =>
-    outlineFetch(input.toString(), init)) as typeof fetch
+const oauthFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    outlineFetch(input instanceof Request ? input.url : input.toString(), init)) as typeof fetch
 
 export function createOutlineAuthProvider(): AuthProvider<OutlineAccount> {
     // Captured at `authorize` (which may prompt for it) and reused by
