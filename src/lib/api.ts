@@ -214,7 +214,10 @@ async function rawApiRequest<T>(
 export type AuthorizedDownload = {
     /** The successful response, unread. */
     response: FetchResponse
-    /** The URL the response came from, after any redirects. */
+    /**
+     * The URL the response came from, after any redirects, or `''` when the
+     * response doesn't say.
+     */
     url: string
 }
 
@@ -238,14 +241,13 @@ export async function authorizedDownload(
     const response = await createOutlineClient(target).download({ url, timeout: 0 })
     // undici's response carries the URL it was fetched from, which after
     // redirects is the last one's target. sdk-core's response type leaves it out.
-    return { response, url: (response as { url?: string }).url || url }
+    return { response, url: (response as { url?: string }).url ?? '' }
 }
 
 export type AuthorizedFetchInit = {
     method: string
     headers?: Record<string, string>
     body?: BodyInit
-    redirect?: RequestRedirect
 }
 
 export type AuthorizedFetchResult = {
@@ -283,7 +285,6 @@ export async function authorizedFetch(
                 ...(token ? { Authorization: `Bearer ${token}` } : {}),
             },
             ...(init.body === undefined ? {} : { body: init.body }),
-            ...(init.redirect ? { redirect: init.redirect } : {}),
         })
 
     const response = onInstance ? await sendWithAuth(target, send) : await send()
