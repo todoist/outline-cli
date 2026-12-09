@@ -1,10 +1,14 @@
-import type { FetchResponse } from '@todoist/sdk-core'
+import { STATUS_CODES } from 'node:http'
+import { type ApiRequestError, createApiClient, type FetchResponse } from '@todoist/sdk-core'
 import { outlineFetch } from '../transport/outline-fetch.js'
 import { TOKEN_ENV_VAR } from './auth-constants.js'
 import { getApiToken, getRequestContext, proactiveRefresh, reactiveRefresh } from './auth.js'
 import { type SpinnerOptions, withSpinner } from './spinner.js'
 
 type RefreshHandshake = { baseUrl: string; clientId: string }
+
+/** How long one API call may take, from sending it to reading its response. */
+const API_TIMEOUT_MS = 30_000
 
 /**
  * Spinner configuration mapping API paths to spinner options.
@@ -130,16 +134,38 @@ async function sendWithAuth(
 }
 
 /**
+ * The message for a failed Outline API response: the `message` from Outline's
+ * JSON error body when there is one, else the status line.
+ */
+function apiErrorMessage(status: number, statusText: string, body: unknown): string {
+    const message =
+        typeof body === 'object' && body !== null ? (body as Partial<ApiError>).message : undefined
+    return message ? `API error: ${message}` : `API error: ${status} ${statusText}`
+}
+
+/**
  * Build the error thrown for a failed Outline API response, preferring the
  * message from Outline's JSON error body.
  */
 export async function toApiError(res: FetchResponse): Promise<Error> {
-    let message = `API error: ${res.status} ${res.statusText}`
+    let body: unknown
     try {
-        const err = (await res.json()) as ApiError
-        if (err.message) message = `API error: ${err.message}`
+        body = await res.json()
     } catch {}
-    return new Error(message)
+    return new Error(apiErrorMessage(res.status, res.statusText, body))
+}
+
+/**
+ * Turn sdk-core's error for a failed API call into the CLI's. A request that
+ * got no response keeps sdk-core's `NetworkError`, whose message names the
+ * cause (`fetch failed (ECONNREFUSED: ...)`).
+ */
+function toCliApiError(error: ApiRequestError): Error {
+    const status = error.httpStatusCode
+    if (status === undefined) return error
+    return new Error(apiErrorMessage(status, STATUS_CODES[status] ?? '', error.responseData), {
+        cause: error,
+    })
 }
 
 /**
@@ -151,21 +177,26 @@ async function rawApiRequest<T>(
     overrides: ApiRequestOverrides = {},
 ): Promise<PaginatedResult<T>> {
     const target = await resolveTarget(overrides)
+    let token = target.token
 
-    const res = await sendWithAuth(target, (token) =>
-        outlineFetch(`${target.baseUrl}/api/${path}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify(body),
-        }),
-    )
+    const client = createApiClient({
+        baseUrl: `${target.baseUrl}/api`,
+        token: () => token,
+        fetch: outlineFetch,
+        timeout: API_TIMEOUT_MS,
+        createError: toCliApiError,
+        // Reactive path: a 401 on a managed token triggers a forced rotation
+        // and a single retry with the rotated token. `reactiveRefresh` throws
+        // `NoTokenError` when the refresh token is gone, so an unrecoverable
+        // 401 surfaces the re-login hint.
+        onUnauthorized: async () => {
+            if (!target.managed || !(await reactiveRefresh(target.handshake))) return false
+            token = await getApiToken()
+            return true
+        },
+    })
 
-    if (!res.ok) throw await toApiError(res)
-
-    const json = (await res.json()) as ApiResponse<T>
+    const json = await client.request<ApiResponse<T>>({ method: 'POST', path, body })
     return { data: json.data, pagination: json.pagination }
 }
 
