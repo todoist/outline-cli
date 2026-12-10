@@ -458,6 +458,14 @@ export async function downloadAttachment(
     try {
         await pipeline(toNode(), countBytes, destination)
     } catch (error) {
+        // A failed pipeline destroys the file stream, but a stream still opening
+        // finishes opening first, creating the file. Wait for it to close, so
+        // that `opened` is settled and the file, if any, exists to be removed.
+        // Not `once` from `node:events`: the stream emits the pipeline's error
+        // just before `close`, which would reject that wait and skip all this.
+        if (!destination.closed) {
+            await new Promise((resolve) => destination.once('close', resolve))
+        }
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
             throw new CliError('FILE_EXISTS', `File already exists: ${path}`, [
                 'Use --force to overwrite it, or --output to choose another path',
