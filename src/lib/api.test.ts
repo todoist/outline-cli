@@ -120,7 +120,9 @@ describe('apiRequest', () => {
 
         const { apiRequest } = await import('./api.js')
 
-        await expect(apiRequest('documents.info', { id: 'abc' })).rejects.toThrow(SyntaxError)
+        await expect(apiRequest('documents.info', { id: 'abc' })).rejects.toThrow(
+            'API error: 204 No Content',
+        )
     })
 
     it('throws on non-ok response with API message', async () => {
