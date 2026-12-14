@@ -112,6 +112,17 @@ describe('apiRequest', () => {
         expect(result).toEqual({ data: undefined })
     })
 
+    it('fails on a response that is not JSON, without quoting it', async () => {
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValue(new Response('top secret file contents'))
+
+        const { apiRequest } = await import('./api.js')
+        const request = apiRequest('attachments.redirect', { id: 'a' })
+
+        await expect(request).rejects.toThrow(SyntaxError)
+        await expect(request).rejects.toThrow('attachments.redirect did not return JSON')
+    })
+
     it('fails on a 204 unless the caller allows no content', async () => {
         const { outlineFetch } = await import('../transport/outline-fetch.js')
         ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(

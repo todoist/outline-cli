@@ -221,6 +221,11 @@ async function rawApiRequest<T>(
         if (status === 204 && overrides.allowNoContent) return { data: undefined }
         throw new Error(apiErrorMessage(status, STATUS_CODES[status] ?? '', undefined))
     }
+    // The client hands back a body that isn't JSON as text. The message leaves
+    // it out, as it may be a file's contents.
+    if (typeof json !== 'object' || json === null) {
+        throw new SyntaxError(`${path} did not return JSON`)
+    }
     return { data: json.data, pagination: json.pagination }
 }
 
