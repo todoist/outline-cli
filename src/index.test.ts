@@ -7,7 +7,6 @@ import { captureConsole } from '@todoist/cli-core/testing'
 import { Command } from 'commander'
 import { type MockInstance, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TWO_USER_CONFIG } from './_fixtures/auth.js'
-import { captureProxyEnv, clearProxyEnv, restoreProxyEnv } from './_fixtures/proxy-env.js'
 import { lines } from './_fixtures/testing.js'
 
 // Runs the real entrypoint (`src/index.ts`: the `--user` selector, Commander,
@@ -20,16 +19,22 @@ const TEST_CONFIG_DIR = join(TMP, 'xdg', 'outline-cli')
 type Received = { path?: string; authorization?: string; body: string }
 type Instance = { server: Server; url: string; received: Received[] }
 
+// The proxy variables are cleared too: the requests go to local servers.
 const ENV_KEYS = [
     'OUTLINE_API_TOKEN',
     'OUTLINE_URL',
     'OUTLINE_OAUTH_CLIENT_ID',
     'XDG_CONFIG_HOME',
+    'HTTP_PROXY',
+    'http_proxy',
+    'HTTPS_PROXY',
+    'https_proxy',
+    'NO_PROXY',
+    'no_proxy',
 ] as const
 
 let instances: Instance[] = []
 let savedEnv: Map<string, string | undefined>
-let proxyEnv: ReturnType<typeof captureProxyEnv>
 let savedArgv: string[]
 let savedCwd: string
 let log: MockInstance
@@ -90,8 +95,6 @@ beforeEach(() => {
     savedEnv = new Map(ENV_KEYS.map((key) => [key, process.env[key]]))
     for (const key of ENV_KEYS) delete process.env[key]
     process.env.XDG_CONFIG_HOME = join(TMP, 'xdg')
-    proxyEnv = captureProxyEnv()
-    clearProxyEnv()
     savedArgv = process.argv
     savedCwd = process.cwd()
     log = captureConsole()
@@ -105,7 +108,6 @@ afterEach(async () => {
         if (value === undefined) delete process.env[key]
         else process.env[key] = value
     }
-    restoreProxyEnv(proxyEnv)
     vi.restoreAllMocks()
     for (const { server } of instances) {
         server.closeAllConnections()
