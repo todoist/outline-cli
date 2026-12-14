@@ -63,8 +63,8 @@ describe('apiRequest', () => {
     })
 
     it('returns no data for a 204 No Content success', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(
             new Response(null, { status: 204 }),
         )
 
@@ -79,8 +79,8 @@ describe('apiRequest', () => {
     })
 
     it('fails on a 204 unless the caller allows no content', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        ;(fetchWithRetry as ReturnType<typeof vi.fn>).mockResolvedValue(
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        ;(outlineFetch as ReturnType<typeof vi.fn>).mockResolvedValue(
             new Response(null, { status: 204 }),
         )
 
