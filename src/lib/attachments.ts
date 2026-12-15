@@ -5,6 +5,7 @@ import { basename, dirname, extname, join, sep } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import type { FetchResponse } from '@todoist/sdk-core'
 import { type Tokens, marked } from 'marked'
 import { type AuthorizedFetchResult, apiRequest, authorizedFetch, toApiError } from './api.js'
 import { CliError } from './errors.js'
@@ -163,8 +164,8 @@ function escapeMultipartValue(value: string): string {
  * Encode form fields plus one file as a `multipart/form-data` body.
  *
  * The body is a `Blob` rather than a `FormData` because requests go through
- * the bundled undici `fetch` (see `http-dispatcher.ts`), which does not accept
- * Node's global `FormData` and would send it as the string
+ * undici's own `fetch` (see `src/transport/outline-fetch.ts`), which does not
+ * accept Node's global `FormData` and would send it as the string
  * `[object FormData]`. A `Blob` assembled from the file's lazy `Blob` is
  * accepted by both `fetch` implementations, keeps a known `Content-Length`
  * (presigned S3 POSTs reject chunked bodies), and is never read into memory.
@@ -192,7 +193,7 @@ export function buildMultipartBody(
  * Error for a failed transfer to third-party storage (S3 and compatibles),
  * which answers with an XML error body rather than Outline's JSON.
  */
-async function toStorageError(res: Response): Promise<Error> {
+async function toStorageError(res: FetchResponse): Promise<Error> {
     let detail = ''
     try {
         detail = (await res.text()).match(/<Message>([^<]*)<\/Message>/)?.[1]?.trim() ?? ''
@@ -361,7 +362,7 @@ export type DownloadResult = {
  * redirect to a signed URL; redirects are followed by hand so the bearer
  * token is only sent to the Outline instance itself.
  */
-async function openAttachment(id: string): Promise<{ response: Response; url: string }> {
+async function openAttachment(id: string): Promise<{ response: FetchResponse; url: string }> {
     let url = attachmentPath(id)
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const { response, url: requested } = await authorizedFetch(url, {
@@ -407,7 +408,7 @@ export async function downloadAttachment(
     target: DownloadTarget = {},
 ): Promise<DownloadResult> {
     const id = parseAttachmentId(ref)
-    let response: Response
+    let response: FetchResponse
     let servedFrom: string
     try {
         ;({ response, url: servedFrom } = await openAttachment(id))

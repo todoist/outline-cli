@@ -11,7 +11,7 @@ import {
     STORED_ACCOUNT,
 } from '../_fixtures/auth.js'
 
-vi.mock('../transport/fetch-with-retry.js', () => ({ fetchWithRetry: vi.fn() }))
+vi.mock('../transport/outline-fetch.js', () => ({ outlineFetch: vi.fn() }))
 vi.mock('./api.js', () => ({ apiRequest: vi.fn() }))
 
 const readlineMocks = vi.hoisted(() => ({ createInterface: vi.fn() }))
@@ -112,8 +112,8 @@ describe('createOutlineAuthProvider', () => {
     })
 
     it('exchangeCode posts to the token endpoint via outline transport; maps failures to the typed code', async () => {
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        vi.mocked(fetchWithRetry).mockResolvedValueOnce(okResponse({ access_token: 'tok-abc' }))
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockResolvedValueOnce(okResponse({ access_token: 'tok-abc' }))
 
         const { createOutlineAuthProvider } = await import('./auth-provider.js')
         const provider = createOutlineAuthProvider()
@@ -131,9 +131,9 @@ describe('createOutlineAuthProvider', () => {
         })
         expect(result.accessToken).toBe('tok-abc')
 
-        const args = vi.mocked(fetchWithRetry).mock.calls[0][0]
-        expect(args.url).toBe('https://wiki.example.com/oauth/token')
-        const body = new URLSearchParams(args.options?.body as string)
+        const [url, init] = vi.mocked(outlineFetch).mock.calls[0]
+        expect(url).toBe('https://wiki.example.com/oauth/token')
+        const body = new URLSearchParams(init?.body as string)
         expect(Object.fromEntries(body)).toEqual({
             grant_type: 'authorization_code',
             client_id: 'cid-xyz',
@@ -142,7 +142,7 @@ describe('createOutlineAuthProvider', () => {
             code: 'auth-code',
         })
 
-        vi.mocked(fetchWithRetry).mockResolvedValueOnce(
+        vi.mocked(outlineFetch).mockResolvedValueOnce(
             errResponse(400, 'Bad Request', { error_description: 'Authorization code expired' }),
         )
         await expect(
@@ -205,9 +205,9 @@ describe('createOutlineAuthProvider', () => {
             ],
             default_user_id: 'user-uuid',
         })
-        const { fetchWithRetry } = await import('../transport/fetch-with-retry.js')
-        vi.mocked(fetchWithRetry).mockClear() // isolate this test's POST from earlier ones
-        vi.mocked(fetchWithRetry).mockResolvedValue(
+        const { outlineFetch } = await import('../transport/outline-fetch.js')
+        vi.mocked(outlineFetch).mockClear() // isolate this test's POST from earlier ones
+        vi.mocked(outlineFetch).mockResolvedValue(
             Response.json({
                 access_token: 'tok-new',
                 refresh_token: 'r-new',
@@ -224,13 +224,12 @@ describe('createOutlineAuthProvider', () => {
 
         expect(result?.accessToken).toBe('tok-new')
         expect(result?.refreshToken).toBe('r-new')
-        const called = vi.mocked(fetchWithRetry).mock.calls[0][0]
-        const calledUrl = called.url instanceof Request ? called.url.url : String(called.url)
+        const [calledUrl, calledInit] = vi.mocked(outlineFetch).mock.calls[0]
         expect(calledUrl).toBe('https://wiki.example.com/oauth/token')
 
         // Public-client form body: a regression to confidential-client refresh
         // (sending a client_secret) must fail here.
-        const body = new URLSearchParams(called.options?.body as string)
+        const body = new URLSearchParams(calledInit?.body as string)
         expect(body.get('grant_type')).toBe('refresh_token')
         expect(body.get('refresh_token')).toBe('r-old')
         expect(body.get('client_id')).toBe('cid-xyz')
