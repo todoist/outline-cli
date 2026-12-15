@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -361,6 +361,11 @@ describe('downloadAttachment', () => {
         await rm(dir, { recursive: true, force: true })
     })
 
+    async function downloadAttachmentLater() {
+        const { downloadAttachment } = await import('./attachments.js')
+        return downloadAttachment(ID, { output: `${dir}/` })
+    }
+
     function redirectThenFile(content: string, disposition = 'attachment; filename="a.txt"') {
         apiMocks.authorizedFetch
             .mockResolvedValueOnce({
@@ -433,23 +438,35 @@ describe('downloadAttachment', () => {
         expect(await readFile(join(dir, 'a.txt'), 'utf-8')).toBe('original')
     })
 
+    // The response can fail before the file has finished opening. The file
+    // then appears after the clean-up ran, unless the clean-up waits for it.
+    // One failure rarely loses that race, so run many at once.
     it('removes the partial new file when the response stream fails', async () => {
-        apiMocks.authorizedFetch.mockResolvedValueOnce({
-            response: new Response(
-                new ReadableStream({
-                    start(controller) {
-                        controller.enqueue(new TextEncoder().encode('part'))
-                        controller.error(new Error('connection reset'))
-                    },
-                }),
-                { headers: { 'content-disposition': 'attachment; filename="b.txt"' } },
-            ),
-            url: `${BASE}/api/x`,
-            onInstance: true,
+        const downloads = Array.from({ length: 200 }, (_, i) => {
+            apiMocks.authorizedFetch.mockResolvedValueOnce({
+                response: new Response(
+                    new ReadableStream({
+                        start(controller) {
+                            controller.enqueue(new TextEncoder().encode('part'))
+                            controller.error(new Error('connection reset'))
+                        },
+                    }),
+                    { headers: { 'content-disposition': `attachment; filename="f${i}.txt"` } },
+                ),
+                url: `${BASE}/api/x`,
+                onInstance: true,
+            })
+            return downloadAttachmentLater()
         })
-        const { downloadAttachment } = await import('./attachments.js')
-        await expect(downloadAttachment(ID)).rejects.toThrow('connection reset')
-        await expect(readFile(join(dir, 'b.txt'))).rejects.toThrow('ENOENT')
+        const results = await Promise.allSettled(downloads)
+
+        const reasons = results.map((result) =>
+            result.status === 'rejected' ? (result.reason as Error).message : 'downloaded',
+        )
+        expect(new Set(reasons)).toEqual(
+            new Set([`Download of attachment ${ID} failed: connection reset`]),
+        )
+        expect(await readdir(dir)).toEqual([])
     })
 
     it('creates a missing folder when --output ends in a slash', async () => {
