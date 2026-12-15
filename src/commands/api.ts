@@ -6,6 +6,7 @@ import {
     readStdin,
     requireConfirmation,
 } from '@todoist/cli-core'
+import { isNetworkError } from '@todoist/sdk-core'
 import chalk from 'chalk'
 import { type Command, Option } from 'commander'
 import { type PaginatedResult, apiRequest } from '../lib/api.js'
@@ -175,16 +176,15 @@ function printResult(data: unknown, opts: ApiOptions): void {
 
 function toRequestError(method: string, error: unknown): unknown {
     if (error instanceof BaseCliError || !(error instanceof Error)) return error
-    // From parsing the response: the parser's message quotes the start of the
-    // body, which may be a file's contents.
+    // A response that isn't JSON, such as a file.
     if (error instanceof SyntaxError) {
         return new CliError('API_REQUEST_FAILED', `${method} did not return JSON.`, [
             'ol api prints JSON responses only; this method may answer with a file or a redirect',
             `Outline API reference: ${API_REFERENCE}`,
         ])
     }
-    // `fetch` rejects with a TypeError when it can't reach the instance.
-    if (error instanceof TypeError) {
+    // A request that got no response: the message names the cause.
+    if (isNetworkError(error)) {
         return new CliError('API_REQUEST_FAILED', error.message, [
             'Check the Outline URL (ol auth status) and your network connection',
         ])

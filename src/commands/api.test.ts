@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
 import { captureConsole, createTestProgram, mockStdin } from '@todoist/cli-core/testing'
+import { NetworkError } from '@todoist/sdk-core'
 import {
     type MockInstance,
     afterAll,
@@ -662,11 +663,13 @@ describe('api command', () => {
 
         it('points a failure to connect at the instance URL, not the API reference', async () => {
             const apiRequest = await mockApi()
-            apiRequest.mockRejectedValue(new TypeError('fetch failed'))
+            apiRequest.mockRejectedValue(
+                new NetworkError('fetch failed (ECONNREFUSED: connect ECONNREFUSED 127.0.0.1:443)'),
+            )
 
             await expect(run('users.list')).rejects.toMatchObject({
                 code: 'API_REQUEST_FAILED',
-                message: 'fetch failed',
+                message: 'fetch failed (ECONNREFUSED: connect ECONNREFUSED 127.0.0.1:443)',
                 hints: ['Check the Outline URL (ol auth status) and your network connection'],
             })
         })
