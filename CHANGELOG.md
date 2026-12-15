@@ -1,3 +1,9 @@
+## [3.3.3](https://github.com/todoist/outline-cli/compare/v3.3.2...v3.3.3) (2026-12-15)
+
+### Bug Fixes
+
+* leave no file behind when a download fails as its file opens ([#217](https://github.com/todoist/outline-cli/issues/217)) ([d5581be](https://github.com/todoist/outline-cli/commit/d5581be7adb4dd19558396a73a41bd8e5a2d6a6c))
+
 ## [3.3.2](https://github.com/todoist/outline-cli/compare/v3.3.1...v3.3.2) (2026-12-15)
 
 ### Bug Fixes
