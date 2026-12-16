@@ -11,6 +11,7 @@ import {
     printDeleted,
     toConfirmationOptions,
 } from '../lib/delete-options.js'
+import { CliError } from '../lib/errors.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { formatError, getOutputOptions, outputItem, outputList } from '../lib/output.js'
 import { resolveCollectionId, resolveDocumentId, resolveDocumentRef } from '../lib/refs.js'
@@ -223,6 +224,7 @@ export function registerDocumentCommand(program: Command): void {
         .option('--text <text>', 'New body (markdown)')
         .option('--file <path>', 'Read markdown from file')
         .option('--stdin', 'Read markdown from stdin')
+        .option('--append', 'Add the text to the end of the document instead of replacing it')
         .option('--publish', 'Publish a draft')
         .option('--collection <ref>', 'Collection to publish into (drafts without one only)')
         .option('--if-updated-at <timestamp>', 'Fail if updatedAt differs (from doc get --json)')
@@ -247,6 +249,11 @@ export function registerDocumentCommand(program: Command): void {
                 process.exit(1)
             }
             const rawText = await readTextInput(opts)
+            if (opts.append && !rawText) {
+                throw new CliError('MISSING_OPTION', '--append needs text to add.', [
+                    'Pass the text with --text, --file or --stdin',
+                ])
+            }
             const current = (await resolveDocumentRef(id)) as Document
             if (
                 opts.ifUpdatedAt !== undefined &&
@@ -266,7 +273,14 @@ export function registerDocumentCommand(program: Command): void {
             // which covers edits landing between the check above and this update
             if (opts.ifUpdatedAt !== undefined) body.lastRevision = current.revision
 
-            if (rawText && !opts.title) {
+            if (opts.append) {
+                // Outline joins appended text straight onto the last line, so the
+                // blank line starts a new paragraph. `append` rather than `editMode`
+                // for the reason given in attachment upload --append.
+                body.text = `\n\n${rawText}`
+                body.append = true
+                if (opts.title) body.title = opts.title
+            } else if (rawText && !opts.title) {
                 const { title, body: textBody } = extractTitleFromText(rawText)
                 if (title) body.title = title
                 body.text = textBody
@@ -284,7 +298,9 @@ export function registerDocumentCommand(program: Command): void {
             if (opts.json) {
                 outputItem(data, formatDoc, essentialKeys, { json: true })
             } else {
-                const verb = opts.publish ? 'Published' : 'Updated'
+                let verb = 'Updated'
+                if (opts.append) verb = 'Appended to'
+                if (opts.publish) verb = 'Published'
                 console.log(chalk.green(`${verb}: ${data.title}`), chalk.dim(data.urlId))
             }
         })
