@@ -1,3 +1,9 @@
+## [3.4.0](https://github.com/todoist/outline-cli/compare/v3.3.3...v3.4.0) (2026-12-20)
+
+### Features
+
+* add `doc update --append` to add text to the end of a document ([#212](https://github.com/todoist/outline-cli/issues/212)) ([0fbfcad](https://github.com/todoist/outline-cli/commit/0fbfcad481359989168124bcc2fc268f59795b5c))
+
 ## [3.3.3](https://github.com/todoist/outline-cli/compare/v3.3.2...v3.3.3) (2026-12-15)
 
 ### Bug Fixes
