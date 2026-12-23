@@ -1,3 +1,9 @@
+## [3.4.2](https://github.com/todoist/outline-cli/compare/v3.4.1...v3.4.2) (2026-12-23)
+
+### Bug Fixes
+
+* **deps:** update dependency @todoist/cli-core to v2.1.1 ([#228](https://github.com/todoist/outline-cli/issues/228)) ([0bbde1e](https://github.com/todoist/outline-cli/commit/0bbde1e25f1b29b2d2df4a5ebf5e885019f64fa5))
+
 ## [3.4.1](https://github.com/todoist/outline-cli/compare/v3.4.0...v3.4.1) (2026-12-22)
 
 ### Bug Fixes
