@@ -7,7 +7,13 @@ import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import type { FetchResponse } from '@todoist/sdk-core'
 import { type Tokens, marked } from 'marked'
-import { type AuthorizedFetchResult, apiRequest, authorizedFetch, toApiError } from './api.js'
+import {
+    type AuthorizedFetchResult,
+    apiRequest,
+    authorizedDownload,
+    authorizedFetch,
+    toApiError,
+} from './api.js'
 import { CliError } from './errors.js'
 import { withSpinner } from './spinner.js'
 
@@ -43,7 +49,6 @@ export type LinkedAttachment = {
 const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
 const UUID_RE = new RegExp(`^${UUID}$`)
 const REDIRECT_ID_RE = new RegExp(`attachments\\.redirect\\?(?:[^#\\s)]*&)?id=(${UUID})`)
-const MAX_REDIRECTS = 5
 
 const CONTENT_TYPES: Record<string, string> = {
     '.avif': 'image/avif',
@@ -357,34 +362,6 @@ export type DownloadResult = {
     size: number
 }
 
-/**
- * Open the attachment's content. `attachments.redirect` answers with a
- * redirect to a signed URL; redirects are followed by hand so the bearer
- * token is only sent to the Outline instance itself.
- */
-async function openAttachment(id: string): Promise<{ response: FetchResponse; url: string }> {
-    let url = attachmentPath(id)
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-        const { response, url: requested } = await authorizedFetch(url, {
-            method: 'GET',
-            redirect: 'manual',
-        })
-        const location = response.headers.get('location')
-        if (response.status >= 300 && response.status < 400 && location) {
-            // Release the connection before following the redirect.
-            await response.body?.cancel().catch(() => {})
-            // Standard redirect semantics: resolve against the URL just
-            // requested. authorizedFetch scopes the token by origin, so a
-            // storage URL never receives it.
-            url = new URL(location, requested).toString()
-            continue
-        }
-        if (!response.ok) throw await toApiError(response)
-        return { response, url: requested }
-    }
-    throw new Error(`Too many redirects downloading attachment ${id}`)
-}
-
 async function resolveOutputPath(output: string | undefined, name: string): Promise<string> {
     if (!output) return name
     if (output.endsWith('/') || output.endsWith(sep)) {
@@ -411,7 +388,9 @@ export async function downloadAttachment(
     let response: FetchResponse
     let servedFrom: string
     try {
-        ;({ response, url: servedFrom } = await openAttachment(id))
+        // `attachments.redirect` answers with a redirect to a signed URL;
+        // `authorizedDownload` follows it without taking the token along.
+        ;({ response, url: servedFrom } = await authorizedDownload(attachmentPath(id)))
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         throw new CliError('DOWNLOAD_FAILED', `Download of attachment ${id} failed: ${message}`)
