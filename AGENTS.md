@@ -70,7 +70,7 @@ npm run verify        # every check CI runs (lint, format, types, build, tests, 
 Vitest with module mocking. Tests are colocated next to the source they cover (`src/lib/refs.ts` → `src/lib/refs.test.ts`); shared test fixtures live in `src/_fixtures/`. `npm run verify` runs them with every other CI check.
 
 - Mock `apiRequest` with `vi.mock('../lib/api.js', () => ({ apiRequest: vi.fn() }))`, and the signed-in account with `vi.mock('../lib/auth.js', () => mockOutlineAuthModule())`.
-- Stub `fetch` globally for API and transport tests.
+- Mock `outlineFetch` (`vi.mock('../transport/outline-fetch.js', ...)`) for API tests; the transport's own test runs a local HTTP server.
 - Capture output with `captureConsole(method?)` / `captureStream(stream?)` from `@todoist/cli-core/testing` (auto-restoring spies); read `spy.mock.calls`, or `lines(spy)` from `src/_fixtures/testing.ts`.
 - Build the command harness with `createTestProgram(register)` from `@todoist/cli-core/testing` (applies `exitOverride()`), then `program.parseAsync(['node', 'ol', ...])`.
 - Auth tests use a temporary folder named with `process.pid` for filesystem isolation.
